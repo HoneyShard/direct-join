@@ -116,10 +116,11 @@ pub struct CloseState {
 }
 
 const OPIUMWARE_PORT_RANGE: std::ops::RangeInclusive<u16> = 8390..=8420;
+const MACSPLOIT_PORT_RANGE: std::ops::RangeInclusive<u16> = 5553..=5562;
 
-/// Finds the port Opiumware listens on by asking the OS which TCP ports the
+/// Finds the port a client listens on by asking the OS which TCP ports the
 /// client process holds, instead of relying on its log output.
-fn opiumware_port(pid: u32) -> Option<u16> {
+fn listening_port(pid: u32, range: std::ops::RangeInclusive<u16>) -> Option<u16> {
     let output = Command::new("lsof")
         .args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fn", "-p"])
         .arg(pid.to_string())
@@ -129,7 +130,17 @@ fn opiumware_port(pid: u32) -> Option<u16> {
         .lines()
         .filter_map(|line| line.strip_prefix('n'))
         .filter_map(|name| name.rsplit(':').next()?.parse::<u16>().ok())
-        .find(|port| OPIUMWARE_PORT_RANGE.contains(port))
+        .find(|port| range.contains(port))
+}
+
+/// Extracts the port from a client log line such as `[IPC] Listening to TCP 5553.`
+/// or `Listening on localhost:8392`, tolerating prefixes, colors and trailing text.
+fn parse_port_line(line: &str) -> Option<(&'static str, u16)> {
+    let re = Regex::new(r"(?:(\[IPC\] Listening to TCP )|Listening on localhost:)\s*(\d{1,5})").unwrap();
+    let caps = re.captures(line)?;
+    let port = caps.get(2)?.as_str().parse::<u16>().ok()?;
+    let name = if caps.get(1).is_some() { "MacSploit" } else { "" };
+    Some((name, port))
 }
 
 #[tauri::command]
@@ -176,20 +187,21 @@ pub async fn launch_client(
     let pid = child.id();
     let exited = Arc::new(AtomicBool::new(false));
 
-    let is_opiumware = client == "Opiumware";
+    let reported = Arc::new(AtomicBool::new(false));
 
     let stdout = child.stdout.take().unwrap();
     let profile_id_stdout = profile_id.clone();
     let app_handle_stdout = app_handle.clone();
+    let reported_stdout = reported.clone();
+    let client_stdout = client.clone();
     thread::spawn(move || {
         use std::io::{BufRead, BufReader};
         for line in BufReader::new(stdout).lines().flatten() {
-            if line.starts_with("[IPC] Listening to TCP ") {
-                let port = line
-                    .replace("[IPC] Listening to TCP ", "")
-                    .replace(".", "")
-                    .parse::<u16>()
-                    .unwrap();
+            if let Some((name, port)) = parse_port_line(&line) {
+                if reported_stdout.swap(true, Ordering::Relaxed) {
+                    continue;
+                }
+                let name = if name.is_empty() { client_stdout.clone() } else { name.to_string() };
                 let _ = app_handle_stdout.emit_to(
                     "main",
                     "client_open",
@@ -197,23 +209,7 @@ pub async fn launch_client(
                         profile_id: profile_id_stdout.clone(),
                         connected: true,
                         pid: pid,
-                        client: Some("MacSploit".into()),
-                        port: Some(port),
-                    },
-                );
-            } else if line.starts_with("Listening on localhost:") {
-                let port = line
-                    .replace("Listening on localhost:", "")
-                    .parse::<u16>()
-                    .unwrap();
-                let _ = app_handle_stdout.emit_to(
-                    "main",
-                    "client_open",
-                    State {
-                        profile_id: profile_id_stdout.clone(),
-                        connected: true,
-                        pid: pid,
-                        client: Some(client.clone()),
+                        client: Some(name),
                         port: Some(port),
                     },
                 );
@@ -221,24 +217,35 @@ pub async fn launch_client(
         }
     });
 
-    if is_opiumware {
+    // Stdout is a pipe (block-buffered) and unreliable for some clients, so also
+    // poll the OS for the client's listening port.
+    let port_range = match client.as_str() {
+        "Opiumware" => Some(OPIUMWARE_PORT_RANGE),
+        "MacSploit" => Some(MACSPLOIT_PORT_RANGE),
+        _ => None,
+    };
+    if let Some(port_range) = port_range {
         let profile_id_poll = profile_id.clone();
         let app_handle_poll = app_handle.clone();
         let exited_poll = exited.clone();
+        let reported_poll = reported.clone();
+        let client_poll = client.clone();
         thread::spawn(move || {
-            while !exited_poll.load(Ordering::Relaxed) {
-                if let Some(port) = opiumware_port(pid) {
-                    let _ = app_handle_poll.emit_to(
-                        "main",
-                        "client_open",
-                        State {
-                            profile_id: profile_id_poll,
-                            connected: true,
-                            pid: pid,
-                            client: Some("Opiumware".into()),
-                            port: Some(port),
-                        },
-                    );
+            while !exited_poll.load(Ordering::Relaxed) && !reported_poll.load(Ordering::Relaxed) {
+                if let Some(port) = listening_port(pid, port_range.clone()) {
+                    if !reported_poll.swap(true, Ordering::Relaxed) {
+                        let _ = app_handle_poll.emit_to(
+                            "main",
+                            "client_open",
+                            State {
+                                profile_id: profile_id_poll,
+                                connected: true,
+                                pid: pid,
+                                client: Some(client_poll),
+                                port: Some(port),
+                            },
+                        );
+                    }
                     return;
                 }
                 thread::sleep(Duration::from_millis(500));
