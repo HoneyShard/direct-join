@@ -17,10 +17,9 @@
                 "minWidth": 640,
                 "height": 400,
                 "minHeight": 400,
-                "maxWidth": 640,
-                "maxHeight": 400,
-                "resizable": false,
+                "resizable": true,
                 "fullscreen": false,
+                "backgroundThrottling": "disabled",
                 "hiddenTitle": true,
                 "titleBarStyle": "Overlay",
                 "trafficLightPosition": {

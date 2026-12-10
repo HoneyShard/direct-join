@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import {
     CLIENT_NAME_MACSPLOIT,
-    CUSTOM_INSTALL_VERSION,
     CLIENT_NAME_OPIUMWARE,
     CLIENT_NAME_VANILLA,
+    CUSTOM_INSTALL_VERSION,
 } from "../constants";
 import { useConfigStore, useStore, useVersionStore } from "../store";
+import type { IState } from "../types";
+import type { ILaunchTarget } from "../types/state";
 import { updateProfile } from "./profiles";
-import { IState } from "../types";
 import { noteLaunch } from "./relaunch";
 
 // Launches share the client bundle's Info.plist (the bundle identifier is
@@ -29,9 +30,10 @@ export function launchClient(
     client: string,
     profileId: string,
     cookie: string,
+    target?: ILaunchTarget,
 ) {
     const run = launchQueue.then(() =>
-        launchClientUnlocked(client, profileId, cookie),
+        launchClientUnlocked(client, profileId, cookie, target),
     );
     // The player only reads its bundle identifier (and so its cookies) a moment
     // after spawning, keep the plist untouched until then
@@ -45,6 +47,7 @@ async function launchClientUnlocked(
     client: string,
     profileId: string,
     cookie: string,
+    target?: ILaunchTarget,
 ) {
     const store = useStore.getState();
 
@@ -86,8 +89,8 @@ async function launchClientUnlocked(
         client,
         profileId,
         cookie,
-        placeId: profile.placeId ?? null,
-        jobId: profile.jobId || null,
+        placeId: target ? target.placeId : (profile.placeId ?? null),
+        jobId: target ? target.jobId : profile.jobId || null,
     }).catch((err) => new Error(err));
     if (launched instanceof Error) throw launched;
 
@@ -108,19 +111,28 @@ async function launchClientUnlocked(
  * @param profileId - The profile to launch
  * @param client - The client name to launch
  */
-export async function startProfile(profileId: string, client: string) {
+export async function startProfile(
+    profileId: string,
+    client: string,
+    target?: ILaunchTarget,
+) {
     const profile = useStore
         .getState()
         .profiles.find((p) => p.id === profileId);
     if (!profile) throw new Error("Profile not found. Please try again.");
 
-    const launched = await launchClient(client, profile.id, profile.cookie);
+    const launched = await launchClient(
+        client,
+        profile.id,
+        profile.cookie,
+        target,
+    );
     if (client === CLIENT_NAME_VANILLA) {
         launched.connected = true;
         launched.client = CLIENT_NAME_VANILLA;
     }
     useStore.getState().updateState(launched);
-    noteLaunch(profile.id, client);
+    noteLaunch(profile.id, client, target);
 }
 
 /**

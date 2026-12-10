@@ -1,8 +1,10 @@
 import { motion } from "motion/react";
 import React from "react";
+import { createPortal } from "react-dom";
 import Text from "./Text";
 import Title from "./Title";
 import { oklch } from "../../utils/colors";
+import { scaledPx } from "../../utils/scale";
 import type { IModalInput } from "../../types/modal";
 
 interface Props {
@@ -43,12 +45,12 @@ export default function Modal({
         transformOrigin: "center",
         display: "flex",
         flexDirection: "column",
-        minWidth: 240,
+        minWidth: scaledPx(240),
         padding: 12,
         backgroundColor: oklch(0.24, 0, 0),
         border: "1px solid #FFFFFF20",
         borderRadius: 12,
-        zIndex: 2,
+        zIndex: 100,
     };
 
     const buttonContainerStyle: React.CSSProperties = {
@@ -66,7 +68,7 @@ export default function Modal({
         borderRadius: 12,
         outline: 0,
         fontFamily: "TASA Explorer",
-        fontSize: 14,
+        fontSize: scaledPx(14),
     };
 
     const blurStyle: React.CSSProperties = {
@@ -76,10 +78,10 @@ export default function Modal({
         width: "100vw",
         height: "100vh",
         backdropFilter: "blur(4px)",
-        zIndex: 0,
+        zIndex: 90,
     };
 
-    return (
+    return createPortal(
         <>
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
@@ -158,6 +160,7 @@ export default function Modal({
                 transition={{ duration: 0.2 }}
                 style={blurStyle}
             />
-        </>
+        </>,
+        document.body,
     );
 }

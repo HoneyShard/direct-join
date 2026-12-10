@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import type React from "react";
 import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
     COOKIE_PLACEHOLDER,
     DEFAULT_NOTE,
@@ -172,7 +173,7 @@ export default function EditProfileModal({
         backgroundColor: UI_STYLES.COLORS.BACKGROUND_DARK,
         border: `1px solid ${UI_STYLES.COLORS.BORDER}`,
         borderRadius: UI_STYLES.DIMENSIONS.MODAL_BORDER_RADIUS,
-        zIndex: 1,
+        zIndex: 100,
     };
 
     const buttonContainerStyle: CSSProperties = {
@@ -188,10 +189,10 @@ export default function EditProfileModal({
         width: "100vw",
         height: "100vh",
         backdropFilter: "blur(4px)",
-        zIndex: 0,
+        zIndex: 90,
     };
 
-    return (
+    return createPortal(
         <>
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
@@ -242,6 +243,7 @@ export default function EditProfileModal({
                 transition={{ duration: 0.2 }}
                 style={blurStyle}
             />
-        </>
+        </>,
+        document.body,
     );
 }

@@ -46,7 +46,7 @@ export default function Button(props: ButtonProps) {
         cursor: "pointer",
         outline: "none",
         fontFamily: UI_STYLES.TYPOGRAPHY.FONT_FAMILY_AVENIR,
-        fontSize: UI_STYLES.TYPOGRAPHY.FONT_SIZE_NORMAL,
+        fontSize: 14,
         fontWeight: UI_STYLES.TYPOGRAPHY.FONT_WEIGHT_NORMAL,
     };
 
@@ -123,7 +123,7 @@ export default function Button(props: ButtonProps) {
                 variant === "main" ? "white" : BUTTON_COLOR_THEMES.default.text,
             fontFamily: UI_STYLES.TYPOGRAPHY.FONT_FAMILY_AVENIR,
             fontSize:
-                variant === "main" ? 18 : UI_STYLES.TYPOGRAPHY.FONT_SIZE_NORMAL,
+                variant === "main" ? 18 : 14,
             fontWeight: UI_STYLES.TYPOGRAPHY.FONT_WEIGHT_BOLD,
             marginTop: 1,
         };

@@ -34,7 +34,7 @@ export default function ModalButton({
     const textStyle: CSSProperties = {
         color: UI_STYLES.COLORS.TEXT_BRIGHT,
         fontFamily: UI_STYLES.TYPOGRAPHY.FONT_FAMILY_AVENIR,
-        fontSize: UI_STYLES.TYPOGRAPHY.FONT_SIZE_NORMAL,
+        fontSize: 14,
         fontWeight: UI_STYLES.TYPOGRAPHY.FONT_WEIGHT_BOLD,
         marginTop: 1,
     };

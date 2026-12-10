@@ -9,8 +9,11 @@ import { useModalStore, useTabStore } from "./store";
 import type { IMessage } from "./types/message";
 import type { IUpdate } from "./types/update";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import useDynamicScale from "./hooks/useDynamicScale";
 
 function App() {
+    useDynamicScale(640, 400);
+
     const modal = useModalStore();
     const tab = useTabStore();
     const [ready, setReady] = useState(false);

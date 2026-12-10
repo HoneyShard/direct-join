@@ -10,6 +10,7 @@ export default function Thumbnail({ thumbnail, size }: Props) {
         minWidth: size,
         height: size,
         minHeight: size,
+        objectFit: "cover",
     };
 
     return (

@@ -1,10 +1,11 @@
 import { motion } from "motion/react";
 import { useFilterStore, useStore } from "../../store";
 import type { IProfile } from "../../types/profile";
-import Account from "./Account";
-import AccountManager from "./AccountManager";
+import GroupList from "../Groups";
 import InformationIcon from "../icons/InformationIcon";
 import Text from "../Shared/Text";
+import Account from "./Account";
+import AccountManager from "./AccountManager";
 
 interface Props {
     children?: React.ReactNode;
@@ -17,7 +18,8 @@ export default function AccountList(_props: Props) {
     const style: React.CSSProperties = {
         display: "flex",
         flexDirection: "column",
-        width: "100%",
+        flex: 1,
+        minWidth: 0,
         gap: 8,
     };
 
@@ -60,6 +62,7 @@ export default function AccountList(_props: Props) {
     return (
         <div style={style}>
             <AccountManager />
+            <GroupList />
             {store.profiles.length === 0 ? (
                 <div style={tutorialStyle}>
                     <InformationIcon />

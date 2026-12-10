@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { UI_STYLES } from "../../constants/ui";
 import { useModalStore } from "../../store";
 import type { IClientModalProps } from "../../types/editProfileModal";
@@ -102,7 +103,7 @@ export default function MacsploitModal({
         backgroundColor: UI_STYLES.COLORS.BACKGROUND_DARK,
         border: `1px solid ${UI_STYLES.COLORS.BORDER}`,
         borderRadius: UI_STYLES.DIMENSIONS.MODAL_BORDER_RADIUS,
-        zIndex: 1,
+        zIndex: 100,
     };
 
     const containerStyle: CSSProperties = {
@@ -128,10 +129,10 @@ export default function MacsploitModal({
         width: "100vw",
         height: "100vh",
         backdropFilter: "blur(4px)",
-        zIndex: 0,
+        zIndex: 90,
     };
 
-    return (
+    return createPortal(
         <>
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
@@ -287,6 +288,7 @@ export default function MacsploitModal({
                 transition={{ duration: 0.2 }}
                 style={blurStyle}
             />
-        </>
+        </>,
+        document.body,
     );
 }

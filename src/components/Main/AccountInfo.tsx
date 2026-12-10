@@ -6,22 +6,24 @@ import {
     PROFILE_CRASHED_SUFFIX,
     STATUS_LAUNCH,
     STATUS_LAUNCHING,
-    STATUS_OFFLINE,
     STATUS_STOP,
 } from "../../constants";
 import { useConfigStore, useModalStore, useStore } from "../../store";
 import type { IProfile } from "../../types/profile";
 import type { ICloseState, IState } from "../../types/state";
 import { startProfile, stopClient, updateProfile } from "../../utils";
+import { oklch } from "../../utils/colors";
+import { showErrorModal } from "../../utils/modal";
+import { getAccountStatus } from "../../utils/status";
+import { scaledPx } from "../../utils/scale";
 import LaunchIcon from "../icons/LaunchIcon";
 import LoadingIcon from "../icons/LoadingIcon";
 import StopIcon from "../icons/StopIcon";
 import SharedButton from "../Shared/Button";
+import ForceRestartTimer from "../Shared/ForceRestartTimer";
 import Status from "../Shared/Status";
 import BigUsername from "./BigUsername";
 import Thumbnail from "./Thumbnail";
-import { showErrorModal } from "../../utils/modal";
-import { oklch } from "../../utils/colors";
 
 interface Props {
     profile: IProfile | null;
@@ -202,7 +204,11 @@ export default function AccountInfo({ profile, state }: Props) {
     const style: React.CSSProperties = {
         display: "flex",
         flexDirection: "column",
-        width: 260,
+        width: 220,
+        flex: "0 0 220px",
+        minHeight: 0,
+        overflow: "hidden",
+        boxSizing: "border-box",
         padding: 10,
         backgroundColor: oklch(0.22, 0, 0),
         border: "1px solid #FFFFFF20",
@@ -213,17 +219,24 @@ export default function AccountInfo({ profile, state }: Props) {
     const topContainerStyle: React.CSSProperties = {
         display: "flex",
         flexDirection: "column",
-        gap: 4,
+        gap: scaledPx(6),
         flex: 1,
+        minHeight: 0,
+        width: "100%",
         alignItems: "center",
-        justifyContent: "center",
+        justifyContent: "flex-start",
+        overflowY: "auto",
+        paddingBottom: scaledPx(8),
+        boxSizing: "border-box",
     };
 
     const bottomContainerStyle: React.CSSProperties = {
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        alignItems: "center",
+        gap: scaledPx(8),
+        width: "100%",
+        flexShrink: 0,
+        alignItems: "stretch",
     };
 
     const placeIdStyle: React.CSSProperties = {
@@ -236,8 +249,20 @@ export default function AccountInfo({ profile, state }: Props) {
         borderRadius: 8,
         outline: 0,
         fontFamily: "TASA Explorer",
-        fontSize: 12,
+        fontSize: scaledPx(12),
         textAlign: "center",
+    };
+
+    const statusMetaStyle: React.CSSProperties = {
+        display: "block",
+        width: "100%",
+        color: oklch(0.65, 0, 0),
+        fontFamily: "TASA Explorer",
+        fontSize: scaledPx(10),
+        fontWeight: 500,
+        lineHeight: 1.2,
+        textAlign: "center",
+        overflowWrap: "anywhere",
     };
 
     const launchColor = state?.connected
@@ -258,31 +283,29 @@ export default function AccountInfo({ profile, state }: Props) {
           ? STATUS_LAUNCHING
           : STATUS_LAUNCH;
 
-    let statusText: string = STATUS_OFFLINE;
-    if (profile && state && state.connected && state.client) {
-        statusText = state.client;
-        if (state.port) {
-            // modified clients
-            statusText = state.client;
-            if (
-                [CLIENT_NAME_MACSPLOIT, CLIENT_NAME_OPIUMWARE].includes(
-                    state.client,
-                )
-            ) {
-                statusText += ` ${state.port}`;
-            }
-        }
-        statusText += ` | PID ${state.pid}`;
-    }
+    const presence = profile ? store.presences[profile.id] : undefined;
+    const status = getAccountStatus(state, presence);
+    const clientText =
+        profile && state?.connected && state.client
+            ? `${state.client}${
+                  [CLIENT_NAME_MACSPLOIT, CLIENT_NAME_OPIUMWARE].includes(
+                      state.client,
+                  ) && state.port
+                      ? ` ${state.port}`
+                      : ""
+              } | PID ${state.pid}`
+            : null;
 
     return (
         <>
             {profile && state ? (
                 <div style={style}>
                     <div style={topContainerStyle}>
-                        <Status color={state.connected ? "green" : "red"}>
-                            {statusText}
-                        </Status>
+                        <Status color={status.color}>{status.label}</Status>
+                        {clientText && (
+                            <span style={statusMetaStyle}>{clientText}</span>
+                        )}
+                        <ForceRestartTimer profile={profile} state={state} />
                         <BigUsername
                             displayName={profile.displayName}
                             username={profile.username}
@@ -290,27 +313,30 @@ export default function AccountInfo({ profile, state }: Props) {
                         {profile.thumbnail && (
                             <Thumbnail
                                 thumbnail={profile.thumbnail}
-                                size={100}
+                                size={96}
                             />
                         )}
                         <div
                             style={{
                                 display: "flex",
                                 flexDirection: "column",
-                                alignItems: "center",
-                                gap: 4,
+                                alignItems: "stretch",
+                                gap: scaledPx(4),
                                 width: "100%",
+                                minWidth: 0,
                             }}
                         >
                             {profile.note && (
                                 <span
                                     style={{
+                                        display: "block",
+                                        width: "100%",
                                         color: oklch(0.9, 0, 0, 0.8),
                                         fontFamily: "TASA Explorer",
-                                        fontSize: 11,
+                                        fontSize: scaledPx(11),
+                                        lineHeight: 1.25,
                                         textAlign: "center",
-                                        wordBreak: "break-all",
-                                        maxWidth: "90%",
+                                        overflowWrap: "anywhere",
                                     }}
                                 >
                                     {profile.note}
@@ -320,16 +346,23 @@ export default function AccountInfo({ profile, state }: Props) {
                                 style={{
                                     display: "flex",
                                     flexDirection: "column",
-                                    alignItems: "center",
-                                    gap: 2,
+                                    alignItems: "stretch",
+                                    gap: scaledPx(2),
+                                    width: "100%",
+                                    minWidth: 0,
                                 }}
                             >
                                 <span
                                     style={{
+                                        display: "block",
+                                        width: "100%",
                                         color: oklch(0.7, 0, 0),
                                         fontFamily: "TASA Explorer",
-                                        fontSize: 10,
+                                        fontSize: scaledPx(10),
                                         fontWeight: 500,
+                                        lineHeight: 1.25,
+                                        textAlign: "center",
+                                        overflowWrap: "anywhere",
                                     }}
                                 >
                                     ID: {profile.userId}
@@ -337,10 +370,15 @@ export default function AccountInfo({ profile, state }: Props) {
                                 {profile.lastPlayedAt > 0 && (
                                     <span
                                         style={{
+                                            display: "block",
+                                            width: "100%",
                                             color: oklch(0.7, 0, 0),
                                             fontFamily: "TASA Explorer",
-                                            fontSize: 10,
+                                            fontSize: scaledPx(10),
                                             fontWeight: 500,
+                                            lineHeight: 1.25,
+                                            textAlign: "center",
+                                            overflowWrap: "anywhere",
                                         }}
                                     >
                                         Last Played:{" "}

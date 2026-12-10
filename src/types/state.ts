@@ -13,3 +13,9 @@ export interface ICloseState {
     pid: number;
     exitCode: number;
 }
+
+/** Overrides the profile's own place/job when launching (used by groups). */
+export interface ILaunchTarget {
+    placeId: number | null;
+    jobId: string | null;
+}

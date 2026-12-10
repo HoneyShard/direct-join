@@ -1,4 +1,5 @@
 import { oklch } from "../../utils/colors";
+import { scaledPx } from "../../utils/scale";
 
 interface Props {
     displayName: string;
@@ -11,22 +12,32 @@ export default function BigUsername({ displayName, username }: Props) {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
+        width: "100%",
+        minWidth: 0,
     };
 
     const displayNameStyle: React.CSSProperties = {
+        display: "block",
+        width: "100%",
         color: oklch(0.9, 0, 0),
         fontFamily: "TASA Explorer",
-        fontSize: 16,
+        fontSize: scaledPx(16),
         fontWeight: 700,
+        lineHeight: 1.2,
         textAlign: "center",
-        wordBreak: "break-all",
+        overflowWrap: "anywhere",
     };
 
     const usernameStyle: React.CSSProperties = {
+        display: "block",
+        width: "100%",
         color: oklch(0.9, 0, 0),
         fontFamily: "TASA Explorer",
-        fontSize: 12,
+        fontSize: scaledPx(12),
         fontWeight: 500,
+        lineHeight: 1.2,
+        textAlign: "center",
+        overflowWrap: "anywhere",
     };
 
     return (

@@ -8,6 +8,7 @@ mod client;
 mod config;
 mod cookies;
 mod decompiler;
+mod groups;
 mod installer;
 mod macsploit;
 mod opiumware;
@@ -33,6 +34,8 @@ pub fn run() {
             config::update_decompiler,
             config::read_profiles,
             config::write_profiles,
+            groups::read_groups,
+            groups::write_groups,
             config::create_environment,
             config::remove_environment,
             config::open_profile_folder,

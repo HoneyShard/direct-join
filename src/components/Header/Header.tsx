@@ -6,16 +6,18 @@ import { useConfigStore, useModalStore, useTabStore } from "../../store";
 import {
     fetchClientVersions,
     readConfig,
+    readGroups,
     readProfiles,
     writeConfig,
 } from "../../utils";
+import { oklch } from "../../utils/colors";
+import { scaledPx } from "../../utils/scale";
 import ClientIcon from "../icons/ClientIcon";
 import SettingsIcon from "../icons/SettingsIcon";
 import Modal, { ModalButton } from "../Modal";
 import Button from "../Shared/Button";
 import Status from "../Shared/Status";
 import TrafficLight from "./TrafficLight";
-import { oklch } from "../../utils/colors";
 
 interface Props {
     children?: React.ReactNode;
@@ -31,6 +33,7 @@ export default function Header(_props: Props) {
         getVersion().then(setVersion);
         readConfig();
         readProfiles();
+        readGroups();
         fetchClientVersions();
     }, []);
 
@@ -80,7 +83,7 @@ export default function Header(_props: Props) {
     const headerStyle: React.CSSProperties = {
         position: "relative",
         display: "flex",
-        minHeight: 46,
+        minHeight: scaledPx(46),
         paddingLeft: 8,
         paddingRight: 8,
         backgroundColor: oklch(0.22, 0, 0),
@@ -110,7 +113,7 @@ export default function Header(_props: Props) {
     const titleTextStyle: React.CSSProperties = {
         color: oklch(0.9, 0, 0),
         fontFamily: "TASA Explorer",
-        fontSize: 20,
+        fontSize: scaledPx(20),
         fontWeight: 700,
     };
 
@@ -128,7 +131,10 @@ export default function Header(_props: Props) {
                         input={modal.modals[0].input}
                         onInput={(value) => {
                             const { id, input } = modal.modals[0];
-                            if (input) modal.update(id, { input: { ...input, value } });
+                            if (input)
+                                modal.update(id, {
+                                    input: { ...input, value },
+                                });
                         }}
                     >
                         {modal.modals[0].buttons.map((button) => (

@@ -15,7 +15,17 @@ export {
  * Configuration utilities for reading and writing app configuration.
  */
 export { readConfig, writeConfig } from "./config";
-
+/**
+ * Group management utilities for creating, launching, and stopping account groups.
+ */
+export {
+    deleteGroup,
+    launchGroup,
+    readGroups,
+    saveGroup,
+    stopGroup,
+    writeGroups,
+} from "./groups";
 /**
  * Profile management utilities for adding, updating, removing, and reading profiles.
  */

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { motion } from "motion/react";
 import type React from "react";
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
     COOKIE_PLACEHOLDER,
     DEFAULT_NOTE,
@@ -16,6 +17,7 @@ import Input from "../Shared/Input";
 import Text from "./Text";
 import Title from "./Title";
 import { oklch } from "../../utils/colors";
+import { scaledPx } from "../../utils/scale";
 
 interface Props {
     destruct: () => void;
@@ -168,12 +170,12 @@ export default function ProfileModal({ destruct }: Props) {
         transformOrigin: "center",
         display: "flex",
         flexDirection: "column",
-        minWidth: 240,
+        minWidth: scaledPx(240),
         padding: 12,
         backgroundColor: oklch(0.24, 0, 0),
         border: "1px solid #FFFFFF20",
         borderRadius: 12,
-        zIndex: 1,
+        zIndex: 100,
     };
 
     const buttonContainerStyle: React.CSSProperties = {
@@ -189,10 +191,10 @@ export default function ProfileModal({ destruct }: Props) {
         width: "100vw",
         height: "100vh",
         backdropFilter: "blur(4px)",
-        zIndex: 0,
+        zIndex: 90,
     };
 
-    return (
+    return createPortal(
         <>
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
@@ -235,6 +237,7 @@ export default function ProfileModal({ destruct }: Props) {
                 transition={{ duration: 0.2 }}
                 style={blurStyle}
             />
-        </>
+        </>,
+        document.body,
     );
 }

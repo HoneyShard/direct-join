@@ -1,4 +1,5 @@
 import { oklch } from "../../utils/colors";
+import { scaledPx } from "../../utils/scale";
 
 interface Props {
     children?: React.ReactNode;
@@ -8,7 +9,7 @@ export default function Text({ children }: Props) {
     const style: React.CSSProperties = {
         color: oklch(0.9, 0, 0),
         fontFamily: "TASA Explorer",
-        fontSize: 18,
+        fontSize: scaledPx(18),
         fontWeight: 700,
         textAlign: "center",
     };

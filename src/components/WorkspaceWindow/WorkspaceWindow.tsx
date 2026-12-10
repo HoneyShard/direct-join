@@ -4,11 +4,15 @@ import { useEffect } from "react";
 import { useModalStore } from "../../store";
 import { readProfiles } from "../../utils";
 import { oklch } from "../../utils/colors";
+import { scaledPx } from "../../utils/scale";
+import useDynamicScale from "../../hooks/useDynamicScale";
 import TrafficLight from "../Header/TrafficLight";
 import Modal, { ModalButton } from "../Modal";
 import WorkspaceTools from "../WorkspaceTools";
 
 export default function WorkspaceWindow() {
+    useDynamicScale(520, 640);
+
     const modal = useModalStore();
 
     useEffect(() => {
@@ -24,7 +28,7 @@ export default function WorkspaceWindow() {
         display: "flex",
         flexShrink: 0,
         alignItems: "center",
-        minHeight: 46,
+        minHeight: scaledPx(46),
         paddingLeft: 20,
         paddingRight: 8,
         backgroundColor: oklch(0.22, 0, 0),
@@ -38,7 +42,7 @@ export default function WorkspaceWindow() {
         transform: "translateX(-50%)",
         color: oklch(0.9, 0, 0),
         fontFamily: "TASA Explorer",
-        fontSize: 18,
+        fontSize: scaledPx(18),
         fontWeight: 700,
     };
 

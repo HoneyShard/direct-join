@@ -7,18 +7,20 @@ import {
     CLIENT_NAME_OPIUMWARE,
     CONTEXT_MENU_ITEMS,
 } from "../../constants";
-import { useModalStore } from "../../store";
+import { useModalStore, useStore } from "../../store";
 import type { IProfile } from "../../types/profile";
 import type { IState } from "../../types/state";
 import { removeProfile } from "../../utils";
+import { oklch } from "../../utils/colors";
 import { useMenuIcon } from "../../utils/menuIcon";
+import { getAccountStatus } from "../../utils/status";
 import EditProfileModal from "../EditProfileModal";
 import MacsploitModal from "../MacsploitModal";
 import RelaunchModal from "../RelaunchModal";
+import ForceRestartTimer from "../Shared/ForceRestartTimer";
 import Status from "../Shared/Status";
 import Profile from "./Profile";
 import Thumbnail from "./Thumbnail";
-import { oklch } from "../../utils/colors";
 
 interface Props {
     active: boolean;
@@ -174,12 +176,15 @@ export default function Account({ active, profile, state, onClick }: Props) {
     const style: React.CSSProperties = {
         display: "flex",
         width: "100%",
-        height: 64,
+        minHeight: 64,
+        boxSizing: "border-box",
         gap: 10,
         backgroundColor: active ? oklch(0.28, 0, 0) : "inherit",
         padding: 10,
         borderRadius: 12,
         justifyContent: "space-between",
+        alignItems: "stretch",
+        textAlign: "left",
         cursor: "pointer",
     };
 
@@ -188,13 +193,26 @@ export default function Account({ active, profile, state, onClick }: Props) {
         flex: 1,
         gap: 10,
         minWidth: 0,
+        alignItems: "center",
     };
 
     const rightContainerStyle: React.CSSProperties = {
         display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-end",
+        justifyContent: "center",
+        gap: 2,
         minWidth: "fit-content",
-        alignItems: "center",
         flexShrink: 0,
+    };
+
+    const metaStyle: React.CSSProperties = {
+        color: oklch(0.65, 0, 0),
+        fontFamily: "TASA Explorer",
+        fontSize: 9,
+        fontWeight: 500,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
     };
 
     function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
@@ -204,21 +222,17 @@ export default function Account({ active, profile, state, onClick }: Props) {
         }
     }
 
-    let statusText = "Offline";
-    if (state.connected && state.client) {
-        statusText = state.client;
-        if (state.port) {
-            // modified clients
-            statusText = state.client;
-            if (
-                [CLIENT_NAME_MACSPLOIT, CLIENT_NAME_OPIUMWARE].includes(
-                    state.client,
-                )
-            ) {
-                statusText += ` ${state.port}`;
-            }
-        }
-    }
+    const presence = useStore((store) => store.presences[profile.id]);
+    const status = getAccountStatus(state, presence);
+    const clientText =
+        state.connected && state.client
+            ? state.client +
+              ([CLIENT_NAME_MACSPLOIT, CLIENT_NAME_OPIUMWARE].includes(
+                  state.client,
+              ) && state.port
+                  ? ` ${state.port}`
+                  : "")
+            : null;
 
     return (
         <>
@@ -242,9 +256,9 @@ export default function Account({ active, profile, state, onClick }: Props) {
                     <Profile profile={profile} />
                 </div>
                 <div style={rightContainerStyle}>
-                    <Status color={state.connected ? "green" : "red"}>
-                        {statusText}
-                    </Status>
+                    <Status color={status.color}>{status.label}</Status>
+                    {clientText && <span style={metaStyle}>{clientText}</span>}
+                    <ForceRestartTimer profile={profile} state={state} />
                 </div>
             </button>
         </>

@@ -1,4 +1,5 @@
 import { oklch } from "../utils/colors";
+import { scaledPx } from "../utils/scale";
 
 export const UI_STYLES = {
     COLORS: {
@@ -15,9 +16,9 @@ export const UI_STYLES = {
 
     TYPOGRAPHY: {
         FONT_FAMILY_AVENIR: "TASA Explorer",
-        FONT_SIZE_SMALL: 12,
-        FONT_SIZE_NORMAL: 14,
-        FONT_SIZE_LARGE: 20,
+        FONT_SIZE_SMALL: scaledPx(12),
+        FONT_SIZE_NORMAL: scaledPx(14),
+        FONT_SIZE_LARGE: scaledPx(20),
         FONT_WEIGHT_NORMAL: 500,
         FONT_WEIGHT_MEDIUM: 600,
         FONT_WEIGHT_BOLD: 700,
@@ -34,7 +35,7 @@ export const UI_STYLES = {
     DIMENSIONS: {
         BUTTON_HEIGHT: 30,
         INPUT_HEIGHT: 30,
-        MODAL_MIN_WIDTH: 240,
+        MODAL_MIN_WIDTH: scaledPx(240),
         MODAL_BORDER_RADIUS: 12,
     },
 } as const;

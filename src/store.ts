@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { IConfig } from "./types/config";
+import type { IGroup } from "./types/group";
 import type { IModal } from "./types/modal";
 import type { IProfile } from "./types/profile";
 import type { IState } from "./types/state";
@@ -12,10 +13,13 @@ import type {
 export interface StoreState {
     profiles: IProfile[];
     states: IState[];
+    /** Latest Roblox presence per profile (0 offline, 1 online, 2 in game). */
+    presences: Record<string, number>;
     addProfile: (profile: IProfile) => void;
     updateProfile: (profile: IProfile) => void;
     removeProfile: (id: string) => void;
     updateState: (state: IState) => void;
+    setPresence: (profileId: string, presence: number) => void;
     selectedIndex: number | null;
     setSelectedIndex: (index: number | null) => void;
 }
@@ -23,6 +27,14 @@ export interface StoreState {
 export const useStore = create<StoreState>()((set) => ({
     profiles: [],
     states: [],
+    presences: {},
+    setPresence: (profileId, presence) =>
+        set((state) => {
+            if (state.presences[profileId] === presence) return state;
+            return {
+                presences: { ...state.presences, [profileId]: presence },
+            };
+        }),
     addProfile: (profile) =>
         set((state) => ({
             profiles: [...state.profiles, profile],
@@ -44,10 +56,15 @@ export const useStore = create<StoreState>()((set) => ({
             ),
         })),
     removeProfile: (id) =>
-        set((state) => ({
-            profiles: state.profiles.filter((profile) => profile.id !== id),
-            states: state.states.filter((state) => state.profileId !== id),
-        })),
+        set((state) => {
+            const presences = { ...state.presences };
+            delete presences[id];
+            return {
+                profiles: state.profiles.filter((profile) => profile.id !== id),
+                states: state.states.filter((state) => state.profileId !== id),
+                presences,
+            };
+        }),
     updateState: (newState) =>
         set((state) => ({
             states: state.states.map((s) =>
@@ -146,4 +163,28 @@ export const useFilterStore = create<FilterState>()((set) => ({
     filter: 0,
     filterCount: 10,
     setFilter: (filter) => set(() => ({ filter })),
+}));
+
+export interface GroupState {
+    groups: IGroup[];
+    setGroups: (groups: IGroup[]) => void;
+    addGroup: (group: IGroup) => void;
+    updateGroup: (group: IGroup) => void;
+    removeGroup: (id: string) => void;
+}
+
+export const useGroupStore = create<GroupState>()((set) => ({
+    groups: [],
+    setGroups: (groups) => set(() => ({ groups })),
+    addGroup: (group) => set((state) => ({ groups: [...state.groups, group] })),
+    updateGroup: (newGroup) =>
+        set((state) => ({
+            groups: state.groups.map((group) =>
+                group.id === newGroup.id ? newGroup : group,
+            ),
+        })),
+    removeGroup: (id) =>
+        set((state) => ({
+            groups: state.groups.filter((group) => group.id !== id),
+        })),
 }));

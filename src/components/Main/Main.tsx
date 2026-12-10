@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useStore } from "../../store";
 import type { ICloseState } from "../../types/state";
 import { onClientClosed, startWatchdog } from "../../utils/relaunch";
+import { scaledPx } from "../../utils/scale";
 import AccountInfo from "./AccountInfo";
 import AccountList from "./AccountList";
 
@@ -38,7 +39,9 @@ export default function Main(_props: Props) {
     const style: React.CSSProperties = {
         display: "flex",
         flexGrow: 1,
-        gap: 12,
+        gap: scaledPx(12),
+        minWidth: 0,
+        minHeight: 0,
     };
 
     const selectedProfile =

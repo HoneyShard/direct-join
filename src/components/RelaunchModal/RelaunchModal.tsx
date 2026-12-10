@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import type { CSSProperties } from "react";
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { UI_STYLES } from "../../constants/ui";
 import type { IEditProfileModalProps } from "../../types/editProfileModal";
 import { DEFAULT_AUTO_RELAUNCH } from "../../types/profile";
@@ -66,7 +67,7 @@ export default function RelaunchModal({
         backgroundColor: UI_STYLES.COLORS.BACKGROUND_DARK,
         border: `1px solid ${UI_STYLES.COLORS.BORDER}`,
         borderRadius: UI_STYLES.DIMENSIONS.MODAL_BORDER_RADIUS,
-        zIndex: 1,
+        zIndex: 100,
     };
 
     const checkStyle: CSSProperties = {
@@ -92,10 +93,10 @@ export default function RelaunchModal({
         width: "100vw",
         height: "100vh",
         backdropFilter: "blur(4px)",
-        zIndex: 0,
+        zIndex: 90,
     };
 
-    return (
+    return createPortal(
         <>
             <motion.div
                 initial={{ opacity: 0, scale: 0.95, x: "-50%", y: "-50%" }}
@@ -155,6 +156,7 @@ export default function RelaunchModal({
                 transition={{ duration: 0.2 }}
                 style={blurStyle}
             />
-        </>
+        </>,
+        document.body,
     );
 }
