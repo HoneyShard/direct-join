@@ -1,11 +1,13 @@
 import { motion } from "motion/react";
-import { useFilterStore, useStore } from "../../store";
+import { useFilterStore, useStore, useViewStore } from "../../store";
 import type { IProfile } from "../../types/profile";
+import { scaledPx } from "../../utils/scale";
 import GroupList from "../Groups";
 import InformationIcon from "../icons/InformationIcon";
 import Text from "../Shared/Text";
 import Account from "./Account";
 import AccountManager from "./AccountManager";
+import LaunchBar from "./LaunchBar";
 
 interface Props {
     children?: React.ReactNode;
@@ -14,6 +16,7 @@ interface Props {
 export default function AccountList(_props: Props) {
     const store = useStore();
     const filter = useFilterStore();
+    const compact = useViewStore((state) => state.mode === "compact");
 
     const style: React.CSSProperties = {
         display: "flex",
@@ -38,6 +41,16 @@ export default function AccountList(_props: Props) {
         overflowY: "scroll",
         flex: 1,
         minHeight: 0,
+        paddingBottom: compact ? scaledPx(110) : 0,
+        boxSizing: "border-box",
+    };
+
+    const listWrapperStyle: React.CSSProperties = {
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        flex: 1,
+        minHeight: 0,
     };
 
     const filters: ((a: IProfile, b: IProfile) => number)[] = [
@@ -59,6 +72,17 @@ export default function AccountList(_props: Props) {
             ), // Z to A (Profile Name)
     ];
 
+    const sortedProfiles = store.profiles.sort(filters[filter.filter]);
+    const selectedProfile =
+        store.selectedIndex !== null
+            ? (sortedProfiles[store.selectedIndex] ?? null)
+            : null;
+    const selectedState = selectedProfile
+        ? (store.states.find(
+              (state) => state.profileId === selectedProfile.id,
+          ) ?? null)
+        : null;
+
     return (
         <div style={style}>
             <AccountManager />
@@ -75,10 +99,9 @@ export default function AccountList(_props: Props) {
                     </Text>
                 </div>
             ) : (
-                <div style={containerStyle}>
-                    {store.profiles
-                        .sort(filters[filter.filter])
-                        .map((profile, i) => (
+                <div style={listWrapperStyle}>
+                    <div style={containerStyle}>
+                        {sortedProfiles.map((profile, i) => (
                             <motion.div
                                 key={profile.id}
                                 initial={{ opacity: 0, y: 10 }}
@@ -112,6 +135,13 @@ export default function AccountList(_props: Props) {
                                 />
                             </motion.div>
                         ))}
+                    </div>
+                    {compact && (
+                        <LaunchBar
+                            profile={selectedProfile}
+                            state={selectedState}
+                        />
+                    )}
                 </div>
             )}
         </div>

@@ -2,17 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import Header from "./components/Header";
 import Main from "./components/Main";
 import Settings from "./components/Settings";
-import { useModalStore, useTabStore } from "./store";
-import type { IMessage } from "./types/message";
-import type { IUpdate } from "./types/update";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import useDynamicScale from "./hooks/useDynamicScale";
+import {
+    useExecutorStore,
+    useModalStore,
+    useStore,
+    useTabStore,
+} from "./store";
+import type { IMessage } from "./types/message";
+import type { ICloseState, IState } from "./types/state";
+import type { IUpdate } from "./types/update";
+import { isExecutorClient } from "./utils/executor";
 
 function App() {
-    useDynamicScale(640, 400);
+    useDynamicScale(900, 540);
 
     const modal = useModalStore();
     const tab = useTabStore();
@@ -162,6 +169,30 @@ function App() {
             unlistenFinish.then((unlisten) => unlisten());
         };
     }, [ready, modal.add, modal.remove, modal.update]);
+
+    useEffect(() => {
+        const unlistenOpen = listen<IState>("client_open", (event) => {
+            useStore.getState().updateState(event.payload);
+
+            const { port, client } = event.payload;
+            if (!port || !client || !isExecutorClient(client)) return;
+            useExecutorStore.getState().show(port);
+        });
+        const unlistenClose = listen<ICloseState>("client_close", (event) => {
+            useStore.getState().updateState({
+                profileId: event.payload.profileId,
+                connected: false,
+                pid: null,
+                client: null,
+                port: null,
+            });
+        });
+
+        return () => {
+            unlistenOpen.then((stop) => stop());
+            unlistenClose.then((stop) => stop());
+        };
+    }, []);
 
     useEffect(() => {
         const preventDefault = (event: MouseEvent) => event.preventDefault();

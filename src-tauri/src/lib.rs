@@ -8,6 +8,7 @@ mod client;
 mod config;
 mod cookies;
 mod decompiler;
+mod executor;
 mod groups;
 mod installer;
 mod macsploit;
@@ -48,6 +49,7 @@ pub fn run() {
             client::modify_bundle_identifier,
             client::launch_client,
             client::stop_client,
+            executor::executor_execute,
             cookies::write_cookies,
             cookies::import_cookies,
             versions::get_roblox_version,
@@ -62,6 +64,7 @@ pub fn run() {
             macsploit::macsploit_read_settings,
             macsploit::macsploit_write_settings,
             workspace::workspace_sync,
+            workspace::workspace_flag_exists,
             workspace::workspace_backup_create,
             workspace::workspace_backup_list,
             workspace::workspace_backup_restore,

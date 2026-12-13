@@ -15,7 +15,7 @@ export default function Username({ displayName, username }: Props) {
         fontSize: 16,
         fontWeight: 700,
         lineHeight: 1.2,
-        textAlign: "left",
+        textAlign: "center",
         overflow: "hidden",
         whiteSpace: "nowrap",
         textOverflow: "ellipsis",

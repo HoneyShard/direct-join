@@ -12,12 +12,13 @@ export default function Profile({ profile }: Props) {
     const style: React.CSSProperties = {
         display: "flex",
         flexDirection: "column",
-        alignItems: "flex-start",
+        alignItems: "center",
         justifyContent: "center",
         flex: 1,
+        alignSelf: "stretch",
         width: "100%",
         minWidth: 0,
-        textAlign: "left",
+        textAlign: "center",
     };
 
     return (

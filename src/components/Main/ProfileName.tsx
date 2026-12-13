@@ -13,7 +13,7 @@ export default function ProfileName({ children }: Props) {
         fontSize: 9,
         fontWeight: 500,
         lineHeight: 1.2,
-        textAlign: "left",
+        textAlign: "center",
         overflow: "hidden",
         whiteSpace: "nowrap",
         textOverflow: "ellipsis",

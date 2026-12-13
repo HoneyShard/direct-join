@@ -14,7 +14,7 @@ export default function Note({ lastPlayedAt, children }: Props) {
         fontSize: 10,
         fontWeight: 600,
         lineHeight: 1.2,
-        textAlign: "left",
+        textAlign: "center",
         overflow: "hidden",
         whiteSpace: "nowrap",
         textOverflow: "ellipsis",

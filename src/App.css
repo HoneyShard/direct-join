@@ -21,6 +21,12 @@ button {
     outline: 0;
 }
 
+.executor-resize-handle:hover,
+.executor-resize-handle:focus-visible {
+    background-color: #ffffff20;
+    outline: none;
+}
+
 span {
     letter-spacing: -0.5px;
 }

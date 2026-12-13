@@ -1,10 +1,14 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import {
+    formatCountdown,
+    useGroupForceRestartCountdown,
+} from "../../hooks/useForceRestartCountdown";
 import { useGroupStore, useStore } from "../../store";
 import type { IGroup } from "../../types/group";
 import { oklch } from "../../utils/colors";
-import { scaledPx } from "../../utils/scale";
 import { launchGroup, stopGroup } from "../../utils/groups";
+import { scaledPx } from "../../utils/scale";
 import { LaunchIcon, PlusIcon, StopIcon } from "../icons";
 import ManagerButton from "../Main/ManagerButton";
 import GroupModal from "./GroupModal";
@@ -266,6 +270,9 @@ export default function GroupList() {
                                                 ? `Place ${group.placeId}`
                                                 : null,
                                             group.client,
+                                            group.forceRestartMinutes
+                                                ? `Relaunch ${group.forceRestartMinutes}m`
+                                                : null,
                                         ]
                                             .filter(Boolean)
                                             .join(" · ");
@@ -285,6 +292,9 @@ export default function GroupList() {
                                                             ? "Working..."
                                                             : details}
                                                     </span>
+                                                    <GroupRelaunchTimer
+                                                        group={group}
+                                                    />
                                                 </div>
                                                 <div style={actionsStyle}>
                                                     <GroupAction
@@ -334,6 +344,28 @@ export default function GroupList() {
                 </AnimatePresence>
             </div>
         </>
+    );
+}
+
+function GroupRelaunchTimer({ group }: { group: IGroup }) {
+    const countdown = useGroupForceRestartCountdown(group);
+    if (!countdown) return null;
+
+    const style: React.CSSProperties = {
+        color: oklch(0.8, 0.14, 60),
+        fontFamily: "TASA Explorer",
+        fontSize: scaledPx(10),
+        fontWeight: 500,
+        lineHeight: 1.2,
+        whiteSpace: "nowrap",
+    };
+
+    return (
+        <span style={style} title="Time until the group is force relaunched">
+            {countdown.remainingMs > 0
+                ? `Relaunch in ${formatCountdown(countdown.remainingMs)}`
+                : "Relaunching…"}
+        </span>
     );
 }
 

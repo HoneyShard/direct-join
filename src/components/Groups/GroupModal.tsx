@@ -28,6 +28,8 @@ export default function GroupModal({ group, destruct }: Props) {
         useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
     const jobIdRef =
         useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
+    const forceRestartRef =
+        useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
     const [client, setClient] = useState(group?.client ?? "");
     const [selected, setSelected] = useState<Set<string>>(
         () => new Set(group?.profileIds ?? []),
@@ -64,6 +66,7 @@ export default function GroupModal({ group, destruct }: Props) {
         const name = nameRef.current?.[0].trim() ?? "";
         const placeIdText = placeIdRef.current?.[0].trim() ?? "";
         const jobIdText = jobIdRef.current?.[0].trim() ?? "";
+        const forceRestartText = forceRestartRef.current?.[0].trim() ?? "";
 
         if (placeIdText && !/^\d+$/.test(placeIdText)) {
             showErrorModal("Invalid Place ID", "Place ID must be a number.");
@@ -73,6 +76,13 @@ export default function GroupModal({ group, destruct }: Props) {
             showErrorModal(
                 "Invalid Server Job ID",
                 "A Server Job ID requires a Place ID.",
+            );
+            return;
+        }
+        if (forceRestartText && !/^\d+$/.test(forceRestartText)) {
+            showErrorModal(
+                "Invalid restart interval",
+                "Force relaunch interval must be a whole number of minutes.",
             );
             return;
         }
@@ -86,6 +96,9 @@ export default function GroupModal({ group, destruct }: Props) {
             placeId: placeIdText ? Number(placeIdText) : null,
             jobId: jobIdText || null,
             client: client || null,
+            forceRestartMinutes: forceRestartText
+                ? Number(forceRestartText)
+                : 0,
         };
 
         const saved = await saveGroup(newGroup);
@@ -280,6 +293,18 @@ export default function GroupModal({ group, destruct }: Props) {
                             ref={jobIdRef}
                             placeholder="Leave empty for any server"
                             defaultValue={group?.jobId ?? ""}
+                        />
+                    </div>
+                    <div style={fieldStyle}>
+                        <span style={labelStyle}>
+                            Force relaunch every N minutes (0 = off)
+                        </span>
+                        <Input
+                            ref={forceRestartRef}
+                            placeholder="0"
+                            defaultValue={
+                                group?.forceRestartMinutes?.toString() ?? "0"
+                            }
                         />
                     </div>
                 </div>

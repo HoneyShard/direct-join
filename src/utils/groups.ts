@@ -10,6 +10,12 @@ import type { IProfile } from "../types/profile";
 import type { ILaunchTarget } from "../types/state";
 import { startProfile, stopClient } from "./clients";
 import { showConfirmationModal, showErrorModal } from "./modal";
+import {
+    noteGroupLaunch,
+    registerGroupRelauncher,
+    stopGroupTimer,
+    updateGroupTimer,
+} from "./relaunch";
 
 /**
  * Reads groups from storage and updates the group store.
@@ -62,11 +68,13 @@ export async function writeGroups(groups: IGroup[]) {
 export async function saveGroup(group: IGroup) {
     const groups = useGroupStore.getState().groups;
     const exists = groups.some((g) => g.id === group.id);
-    return writeGroups(
+    const saved = await writeGroups(
         exists
             ? groups.map((g) => (g.id === group.id ? group : g))
             : [...groups, group],
     );
+    if (saved) updateGroupTimer(group);
+    return saved;
 }
 
 /**
@@ -75,20 +83,23 @@ export async function saveGroup(group: IGroup) {
  * @returns True if successful, false otherwise
  */
 export async function deleteGroup(id: string) {
+    stopGroupTimer(id);
     return writeGroups(
         useGroupStore.getState().groups.filter((group) => group.id !== id),
     );
 }
 
 /** Resolves the client a group should launch with. */
-function resolveGroupClient(group: IGroup) {
+function resolveGroupClient(group: IGroup, quiet = false) {
     const config = useConfigStore.getState().config;
     if (group.client) {
         if (!config.clients.some((client) => client.name === group.client)) {
-            showErrorModal(
-                "Client not installed",
-                `'${group.client}' is not installed. Install it or pick another client in the group settings.`,
-            );
+            if (!quiet) {
+                showErrorModal(
+                    "Client not installed",
+                    `'${group.client}' is not installed. Install it or pick another client in the group settings.`,
+                );
+            }
             return null;
         }
         return group.client;
@@ -96,10 +107,12 @@ function resolveGroupClient(group: IGroup) {
 
     const client = config.client ?? config.clients[0]?.name ?? null;
     if (!client) {
-        showErrorModal(
-            "No client installation found",
-            "Please install a client from the settings tab (top right) before launching a group!",
-        );
+        if (!quiet) {
+            showErrorModal(
+                "No client installation found",
+                "Please install a client from the settings tab (top right) before launching a group!",
+            );
+        }
         return null;
     }
     return client;
@@ -176,13 +189,83 @@ export async function launchGroup(group: IGroup) {
     if (errors.length > 0) {
         showErrorModal("Some accounts failed to launch", errors.join("\n"));
     }
+
+    // Start (or restart) the group's force-relaunch timer.
+    noteGroupLaunch(group);
 }
+
+const GROUP_RELAUNCH_DELAY_MS = 5_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Stops every running account in a group, then starts them all again.
+ * Runs when the group's force-relaunch timer fires.
+ * @param group - The group to relaunch
+ * @param shouldContinue - False when the timer was stopped or replaced
+ */
+async function relaunchGroup(group: IGroup, shouldContinue: () => boolean) {
+    const store = useStore.getState();
+    const profiles = group.profileIds
+        .map((id) => store.profiles.find((profile) => profile.id === id))
+        .filter((profile): profile is IProfile => profile !== undefined);
+
+    if (profiles.length === 0) return;
+
+    const client = resolveGroupClient(group, true);
+    if (!client) {
+        console.error(
+            `Group relaunch skipped for ${group.name}: client is unavailable.`,
+        );
+        return;
+    }
+
+    const target: ILaunchTarget | undefined =
+        group.placeId != null
+            ? { placeId: group.placeId, jobId: group.jobId?.trim() || null }
+            : undefined;
+
+    // Stop every running account before starting any of them again.
+    for (const profile of profiles) {
+        if (!shouldContinue()) return;
+        const state = useStore
+            .getState()
+            .states.find((s) => s.profileId === profile.id);
+        if (!state || state.pid === null) continue;
+        await stopClient(state.pid).catch(() => {});
+    }
+
+    await sleep(GROUP_RELAUNCH_DELAY_MS);
+    if (!shouldContinue()) return;
+
+    for (const profile of profiles) {
+        if (!shouldContinue()) return;
+        const state = useStore
+            .getState()
+            .states.find((s) => s.profileId === profile.id);
+        // A failed stop (or a manual launch) leaves the client running;
+        // don't spawn a second instance for it.
+        if (state?.pid) continue;
+
+        await startProfile(profile.id, client, target).catch((err) => {
+            const message = err instanceof Error ? err.message : String(err);
+            console.error(
+                `Group relaunch failed for ${profile.username}:`,
+                message,
+            );
+        });
+    }
+}
+
+registerGroupRelauncher(relaunchGroup);
 
 /**
  * Stops every running account in a group.
  * @param group - The group to stop
  */
 export async function stopGroup(group: IGroup) {
+    // An explicit stop cancels the group's force-relaunch timer.
+    stopGroupTimer(group.id);
+
     const errors: string[] = [];
 
     for (const profileId of group.profileIds) {
@@ -192,12 +275,7 @@ export async function stopGroup(group: IGroup) {
         const state = store.states.find(
             (state) => state.profileId === profileId,
         );
-        if (!state?.connected) continue;
-
-        if (state.pid === null) {
-            errors.push(`${name}: PID is null, unable to stop the client.`);
-            continue;
-        }
+        if (!state || state.pid === null) continue;
 
         const stopped = await stopClient(state.pid)
             .then(() => null)

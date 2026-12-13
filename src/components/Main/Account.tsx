@@ -194,6 +194,8 @@ export default function Account({ active, profile, state, onClick }: Props) {
         gap: 10,
         minWidth: 0,
         alignItems: "center",
+        alignSelf: "stretch",
+        overflow: "hidden",
     };
 
     const rightContainerStyle: React.CSSProperties = {

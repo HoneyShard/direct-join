@@ -18,6 +18,9 @@ pub struct Group {
     pub jobId: Option<String>,
     #[serde(default)]
     pub client: Option<String>,
+    /// Force relaunch the whole group every N minutes, 0 disables
+    #[serde(default)]
+    pub forceRestartMinutes: u32,
 }
 
 #[tauri::command]

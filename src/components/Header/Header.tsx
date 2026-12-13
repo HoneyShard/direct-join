@@ -2,7 +2,12 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { useConfigStore, useModalStore, useTabStore } from "../../store";
+import {
+    useConfigStore,
+    useModalStore,
+    useTabStore,
+    useViewStore,
+} from "../../store";
 import {
     fetchClientVersions,
     readConfig,
@@ -14,6 +19,7 @@ import { oklch } from "../../utils/colors";
 import { scaledPx } from "../../utils/scale";
 import ClientIcon from "../icons/ClientIcon";
 import SettingsIcon from "../icons/SettingsIcon";
+import ViewIcon from "../icons/ViewIcon";
 import Modal, { ModalButton } from "../Modal";
 import Button from "../Shared/Button";
 import Status from "../Shared/Status";
@@ -27,6 +33,7 @@ export default function Header(_props: Props) {
     const modal = useModalStore();
     const config = useConfigStore();
     const tab = useTabStore();
+    const view = useViewStore();
     const [version, setVersion] = useState("");
 
     useEffect(() => {
@@ -191,6 +198,12 @@ export default function Header(_props: Props) {
                             {config.config.client}
                         </Button>
                     </motion.div>
+                    <Button
+                        variant="header"
+                        active={view.mode === "compact"}
+                        icon={<ViewIcon />}
+                        onClick={() => view.toggleMode()}
+                    />
                     <AnimatePresence mode="wait">
                         <motion.div
                             key={tab.tab === 1 ? "active" : "inactive"}

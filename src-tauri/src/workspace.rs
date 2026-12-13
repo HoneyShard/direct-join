@@ -6,10 +6,10 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
-/// Generated per profile (contains the profile id), so it is never copied, wiped or backed up.
-const INIT_SCRIPT: &str = "RaptorManager.lua";
 /// Safety backups taken before overriding are pruned beyond this many.
 const AUTO_BACKUP_LIMIT: usize = 20;
+/// Scripts can create this file in the client workspace to pause auto relaunch.
+const RELAUNCH_FLAG_FILE: &str = "RAPTOR_FLAG.txt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum ClientKind {
@@ -102,20 +102,19 @@ fn backups_dir(data: &Path) -> PathBuf {
 }
 
 /// Recursively copies `src` into `dst`, skipping symlinks and Finder junk.
-/// `skip_init` only applies to the top level, where the generated init script lives.
-fn copy_dir(src: &Path, dst: &Path, skip_init: bool, files: &mut u64) -> io::Result<()> {
+fn copy_dir(src: &Path, dst: &Path, files: &mut u64) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name == ".DS_Store" || (skip_init && name == INIT_SCRIPT) {
+        if name == ".DS_Store" {
             continue;
         }
 
         let file_type = entry.file_type()?;
         let target = dst.join(&name);
         if file_type.is_dir() {
-            copy_dir(&entry.path(), &target, false, files)?;
+            copy_dir(&entry.path(), &target, files)?;
         } else if file_type.is_file() {
             fs::copy(entry.path(), &target)?;
             *files += 1;
@@ -124,16 +123,13 @@ fn copy_dir(src: &Path, dst: &Path, skip_init: bool, files: &mut u64) -> io::Res
     Ok(())
 }
 
-/// Empties `dir` without removing it, optionally keeping the init script.
-fn clear_dir(dir: &Path, keep_init: bool) -> io::Result<()> {
+/// Empties `dir` without removing it.
+fn clear_dir(dir: &Path) -> io::Result<()> {
     if !dir.exists() {
         return Ok(());
     }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        if keep_init && entry.file_name() == INIT_SCRIPT {
-            continue;
-        }
         if entry.file_type()?.is_dir() {
             fs::remove_dir_all(entry.path())?;
         } else {
@@ -144,13 +140,12 @@ fn clear_dir(dir: &Path, keep_init: bool) -> io::Result<()> {
 }
 
 /// `replace` mirrors `src` onto `dst`; otherwise files are merged over what is already there.
-fn sync_dir(src: &Path, dst: &Path, kind: Kind, replace: bool, files: &mut u64) -> Result<(), String> {
-    let is_autoexec = kind == Kind::Autoexec;
+fn sync_dir(src: &Path, dst: &Path, replace: bool, files: &mut u64) -> Result<(), String> {
     if replace {
-        clear_dir(dst, is_autoexec).map_err(|e| e.to_string())?;
+        clear_dir(dst).map_err(|e| e.to_string())?;
     }
     if src.is_dir() {
-        copy_dir(src, dst, is_autoexec, files).map_err(|e| e.to_string())?;
+        copy_dir(src, dst, files).map_err(|e| e.to_string())?;
     } else {
         fs::create_dir_all(dst).map_err(|e| e.to_string())?;
     }
@@ -209,12 +204,7 @@ fn create_backup(
         if !src.is_dir() {
             continue;
         }
-        if let Err(err) = copy_dir(
-            &src,
-            &dir.join(kind.name()),
-            kind == Kind::Autoexec,
-            &mut files,
-        ) {
+        if let Err(err) = copy_dir(&src, &dir.join(kind.name()), &mut files) {
             let _ = fs::remove_dir_all(&dir);
             return Err(err.to_string());
         }
@@ -270,7 +260,6 @@ fn sync(
             sync_dir(
                 &source_env.join(&folder),
                 &target_env.join(&folder),
-                kind,
                 replace,
                 &mut result.files,
             )?;
@@ -321,7 +310,6 @@ fn restore(
             sync_dir(
                 &dir.join(kind.name()),
                 &target_env.join(meta.client.folder(kind)),
-                kind,
                 replace,
                 &mut result.files,
             )?;
@@ -341,6 +329,28 @@ async fn run<T: Send + 'static>(
 
 fn data_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
     app_handle.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn workspace_flag_exists(
+    app_handle: AppHandle,
+    id: String,
+    client: String,
+) -> Result<bool, String> {
+    let client = match client.as_str() {
+        "MacSploit" => ClientKind::MacSploit,
+        "Opiumware" => ClientKind::Opiumware,
+        _ => return Ok(false),
+    };
+    if !valid_id(&id) {
+        return Err(format!("Invalid profile id '{}'.'", id));
+    }
+    let flag = data_dir(&app_handle)?
+        .join("environments")
+        .join(id)
+        .join(client.folder(Kind::Workspace))
+        .join(RELAUNCH_FLAG_FILE);
+    Ok(flag.is_file())
 }
 
 #[tauri::command]

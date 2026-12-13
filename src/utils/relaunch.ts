@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useStore } from "../store";
+import { useGroupStore, useStore } from "../store";
+import type { IGroup } from "../types/group";
 import type { IProfile } from "../types/profile";
 import { DEFAULT_AUTO_RELAUNCH } from "../types/profile";
 import type { ILaunchTarget } from "../types/state";
@@ -8,6 +9,8 @@ import { showErrorModal } from "./modal";
 const RELAUNCH_DELAY_MS = 5_000;
 const WATCH_INTERVAL_MS = 15_000;
 const PRESENCE_INTERVAL_MS = 30_000;
+// How often to re-check the workspace flag file while relaunching is paused
+const FLAG_POLL_MS = 2_000;
 // Accounts without a running client are polled less often
 const IDLE_PRESENCE_INTERVAL_MS = 120_000;
 // Presence lags behind a fresh launch, don't judge a client before this
@@ -25,6 +28,10 @@ interface Watch {
     offlineStrikes: number;
     lastPresenceAt: number;
     busy: boolean;
+    /** True while a relaunch is waiting for the workspace flag to clear. */
+    waitingForFlag: boolean;
+    /** Set when a group timer takes over this account's relaunch. */
+    preempted: boolean;
     /** Group launch target, replayed on relaunch. Undefined uses profile settings. */
     target?: ILaunchTarget;
 }
@@ -34,10 +41,73 @@ interface PresenceSample {
     at: number;
 }
 
+interface GroupWatch {
+    startedAt: number;
+    minutes: number;
+    busy: boolean;
+}
+
 // Only profiles launched during this session are ever watched
 const watched = new Map<string, Watch>();
 const presenceSamples = new Map<string, PresenceSample>();
 const presenceRequests = new Map<string, Promise<number | null>>();
+
+// Group force-relaunch timers. These are session-only, like profile watches.
+const groupWatches = new Map<string, GroupWatch>();
+// Profiles currently being relaunched by a group timer. Per-account timers
+// skip these so the group gets priority over their own timers.
+const groupRelaunching = new Set<string>();
+let groupRelauncher:
+    | ((group: IGroup, shouldContinue: () => boolean) => Promise<void>)
+    | null = null;
+let groupQueue: Promise<unknown> = Promise.resolve();
+
+/** Registers the group relaunch implementation (avoids an import cycle). */
+export function registerGroupRelauncher(
+    handler: (group: IGroup, shouldContinue: () => boolean) => Promise<void>,
+) {
+    groupRelauncher = handler;
+}
+
+/** Starts or resets a group's force-relaunch timer after a group launch. */
+export function noteGroupLaunch(group: IGroup) {
+    const minutes = group.forceRestartMinutes ?? 0;
+    if (minutes <= 0) {
+        groupWatches.delete(group.id);
+        return;
+    }
+    groupWatches.set(group.id, {
+        startedAt: Date.now(),
+        minutes,
+        busy: false,
+    });
+}
+
+/** Stops a group's force-relaunch timer. */
+export function stopGroupTimer(groupId: string) {
+    groupWatches.delete(groupId);
+}
+
+/** Applies a changed interval to an already running group timer. */
+export function updateGroupTimer(group: IGroup) {
+    const watch = groupWatches.get(group.id);
+    if (!watch) return;
+
+    const minutes = group.forceRestartMinutes ?? 0;
+    if (minutes <= 0) {
+        groupWatches.delete(group.id);
+        return;
+    }
+    if (watch.minutes !== minutes) {
+        watch.minutes = minutes;
+        watch.startedAt = Date.now();
+    }
+}
+
+/** Start time of a group's force-relaunch timer, used by the countdown. */
+export function getGroupTimerStartedAt(groupId: string): number | null {
+    return groupWatches.get(groupId)?.startedAt ?? null;
+}
 
 /** Records a successful launch so the watchdog can replay it. */
 export function noteLaunch(
@@ -53,6 +123,8 @@ export function noteLaunch(
         offlineStrikes: 0,
         lastPresenceAt: Date.now(),
         busy: false,
+        waitingForFlag: false,
+        preempted: false,
         target,
     });
     // A launched client is at least online; refresh presence on the next tick
@@ -106,24 +178,62 @@ async function samplePresence(
     return fetchPresence(profile);
 }
 
+async function relaunchFlagged(profileId: string, client: string) {
+    try {
+        return await invoke<boolean>("workspace_flag_exists", {
+            id: profileId,
+            client,
+        });
+    } catch {
+        // A missing environment or backend error must not block relaunching
+        return false;
+    }
+}
+
+/**
+ * Waits while a script has the relaunch flag file in the instance workspace.
+ * Returns false when the watch was replaced or removed in the meantime.
+ */
+async function waitForFlagClear(
+    profileId: string,
+    client: string,
+    watch: Watch,
+) {
+    while (watched.get(profileId) === watch && !watch.preempted) {
+        if (!(await relaunchFlagged(profileId, client))) break;
+        await sleep(FLAG_POLL_MS);
+    }
+    return watched.get(profileId) === watch && !watch.preempted;
+}
+
 async function relaunch(profileId: string, reason: string) {
     const watch = watched.get(profileId);
-    if (!watch || watch.busy) return;
-    if (watch.attempts >= MAX_ATTEMPTS) {
-        watched.delete(profileId);
-        const profile = useStore
-            .getState()
-            .profiles.find((p) => p.id === profileId);
-        showErrorModal(
-            "Auto relaunch stopped",
-            `${profile?.name ?? profile?.username ?? profileId} failed to stay up after ${MAX_ATTEMPTS} relaunches (${reason}).`,
-        );
-        return;
-    }
-    watch.busy = true;
-    watch.attempts += 1;
+    if (!watch || watch.busy || watch.waitingForFlag || watch.preempted) return;
+    // A group timer has priority over this account's own relaunch.
+    if (groupRelaunching.has(profileId)) return;
+    watch.waitingForFlag = true;
 
     try {
+        // A script can create the flag file in the instance workspace to hold
+        // off auto relaunch until it is done and removes the file.
+        if (!(await waitForFlagClear(profileId, watch.client, watch))) return;
+        watch.waitingForFlag = false;
+        if (watch.preempted || groupRelaunching.has(profileId)) return;
+
+        if (watch.attempts >= MAX_ATTEMPTS) {
+            watched.delete(profileId);
+            const profile = useStore
+                .getState()
+                .profiles.find((p) => p.id === profileId);
+            showErrorModal(
+                "Auto relaunch stopped",
+                `${profile?.name ?? profile?.username ?? profileId} failed to stay up after ${MAX_ATTEMPTS} relaunches (${reason}).`,
+            );
+            return;
+        }
+        watch.busy = true;
+        watch.attempts += 1;
+
         const state = () =>
             useStore.getState().states.find((s) => s.profileId === profileId);
 
@@ -132,8 +242,16 @@ async function relaunch(profileId: string, reason: string) {
         if (pid) await invoke("stop_client", { pid }).catch(() => {});
         await sleep(RELAUNCH_DELAY_MS);
 
-        // The user may have removed or launched the profile in the meantime
-        if (!watched.has(profileId) || state()?.pid) return;
+        // The user may have removed or launched the profile in the meantime,
+        // or a group timer may have taken over while we were waiting.
+        if (
+            watched.get(profileId) !== watch ||
+            state()?.pid ||
+            watch.preempted ||
+            groupRelaunching.has(profileId)
+        ) {
+            return;
+        }
 
         const { startProfile } = await import("./clients");
         await startProfile(profileId, watch.client, watch.target);
@@ -142,7 +260,10 @@ async function relaunch(profileId: string, reason: string) {
         console.error(`Auto relaunch failed for ${profileId}:`, message);
     } finally {
         const current = watched.get(profileId);
-        if (current) current.busy = false;
+        if (current === watch) {
+            current.busy = false;
+            current.waitingForFlag = false;
+        }
     }
 }
 
@@ -152,7 +273,15 @@ export function onClientClosed(profileId: string, exitCode: number) {
         .getState()
         .profiles.find((p) => p.id === profileId);
     const watch = watched.get(profileId);
-    if (!profile || !watch || watch.busy) return;
+    if (!profile || !watch) return;
+
+    // While a relaunch waits for the workspace flag, still let the user stop
+    // the client; only the relaunch's own kill is ignored below.
+    if (watch.waitingForFlag) {
+        if (exitCode === 0 || exitCode === 9) watched.delete(profileId);
+        return;
+    }
+    if (watch.busy) return;
 
     // 0 = closed by the user, 9 = killed by us (stop button / force restart)
     const crashed = exitCode !== 0 && exitCode !== 9;
@@ -165,15 +294,78 @@ export function onClientClosed(profileId: string, exitCode: number) {
 
 let ticking = false;
 
+async function runGroupRelaunch(group: IGroup, watch: GroupWatch) {
+    const members = group.profileIds;
+    // The timer was stopped or replaced (group launched again, edited, or
+    // deleted) if this watch is no longer the group's current one.
+    const shouldContinue = () => groupWatches.get(group.id) === watch;
+
+    for (const profileId of members) {
+        groupRelaunching.add(profileId);
+        const memberWatch = watched.get(profileId);
+        if (memberWatch) memberWatch.preempted = true;
+    }
+
+    try {
+        if (groupRelauncher) await groupRelauncher(group, shouldContinue);
+    } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`Group relaunch failed for ${group.name}:`, message);
+    } finally {
+        for (const profileId of members) {
+            groupRelaunching.delete(profileId);
+            const memberWatch = watched.get(profileId);
+            if (memberWatch) memberWatch.preempted = false;
+        }
+        watch.busy = false;
+        // Give the accounts a full interval of uptime after the relaunch.
+        watch.startedAt = Date.now();
+    }
+}
+
+/** Queues due group timers. Groups relaunch one at a time to avoid overlap. */
+function processGroupTimers(now: number) {
+    if (groupWatches.size === 0) return;
+
+    const groups = useGroupStore.getState().groups;
+    for (const [groupId, watch] of groupWatches) {
+        if (watch.busy) continue;
+
+        const group = groups.find((g) => g.id === groupId);
+        const minutes = group?.forceRestartMinutes ?? 0;
+        if (!group || minutes <= 0) {
+            groupWatches.delete(groupId);
+            continue;
+        }
+        if (watch.minutes !== minutes) {
+            watch.minutes = minutes;
+            watch.startedAt = now;
+            continue;
+        }
+        if (now - watch.startedAt < minutes * 60_000) continue;
+
+        watch.busy = true;
+        groupQueue = groupQueue
+            .then(() => runGroupRelaunch(group, watch))
+            .catch(() => {});
+    }
+}
+
 async function tick() {
     if (ticking) return;
     ticking = true;
 
     try {
+        // Group timers run first: when both are due, the group stops the
+        // account before its own timer gets a chance to relaunch it.
+        processGroupTimers(Date.now());
+
         const { profiles, states } = useStore.getState();
         const now = Date.now();
 
         for (const profile of profiles) {
+            if (groupRelaunching.has(profile.id)) continue;
+
             const state = states.find((s) => s.profileId === profile.id);
 
             // Keep the manager's status up to date even when the client is
@@ -187,7 +379,9 @@ async function tick() {
             }
 
             const watch = watched.get(profile.id);
-            if (!watch || watch.busy || !state?.pid) continue;
+            if (!watch || watch.busy || watch.waitingForFlag || !state?.pid) {
+                continue;
+            }
 
             const options = profile.autoRelaunch ?? DEFAULT_AUTO_RELAUNCH;
 

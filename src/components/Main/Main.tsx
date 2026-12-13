@@ -1,11 +1,12 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
-import { useStore } from "../../store";
+import { useExecutorStore, useStore, useViewStore } from "../../store";
 import type { ICloseState } from "../../types/state";
 import { onClientClosed, startWatchdog } from "../../utils/relaunch";
 import { scaledPx } from "../../utils/scale";
 import AccountInfo from "./AccountInfo";
 import AccountList from "./AccountList";
+import ExecutorPanel from "./ExecutorPanel";
 
 interface Props {
     children?: React.ReactNode;
@@ -13,6 +14,8 @@ interface Props {
 
 export default function Main(_props: Props) {
     const store = useStore();
+    const executorOpen = useExecutorStore((state) => state.open);
+    const compact = useViewStore((state) => state.mode === "compact");
 
     useEffect(() => {
         const stopWatchdog = startWatchdog();
@@ -54,12 +57,15 @@ export default function Main(_props: Props) {
 
     return (
         <main style={style}>
-            <AccountInfo
-                key={selectedProfile?.id ?? null}
-                profile={selectedProfile}
-                state={selectedState}
-            />
+            {!compact && (
+                <AccountInfo
+                    key={selectedProfile?.id ?? null}
+                    profile={selectedProfile}
+                    state={selectedState}
+                />
+            )}
             <AccountList />
+            {executorOpen && <ExecutorPanel />}
         </main>
     );
 }

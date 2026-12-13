@@ -4,9 +4,10 @@ version = 4
 
 [[package]]
 name = "RaptorManager"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "axum",
+ "flate2",
  "luau-lifter",
  "regex",
  "reqwest 0.12.28",

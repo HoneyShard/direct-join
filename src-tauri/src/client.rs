@@ -202,8 +202,7 @@ pub async fn launch_client(
                     continue;
                 }
                 let name = if name.is_empty() { client_stdout.clone() } else { name.to_string() };
-                let _ = app_handle_stdout.emit_to(
-                    "main",
+                let _ = app_handle_stdout.emit(
                     "client_open",
                     State {
                         profile_id: profile_id_stdout.clone(),
@@ -234,8 +233,7 @@ pub async fn launch_client(
             while !exited_poll.load(Ordering::Relaxed) && !reported_poll.load(Ordering::Relaxed) {
                 if let Some(port) = listening_port(pid, port_range.clone()) {
                     if !reported_poll.swap(true, Ordering::Relaxed) {
-                        let _ = app_handle_poll.emit_to(
-                            "main",
+                        let _ = app_handle_poll.emit(
                             "client_open",
                             State {
                                 profile_id: profile_id_poll,
@@ -267,8 +265,7 @@ pub async fn launch_client(
                 } else {
                     exit_code = status.signal().unwrap_or(-1);
                 }
-                let _ = app_handle_wait.emit_to(
-                    "main",
+                let _ = app_handle_wait.emit(
                     "client_close",
                     CloseState {
                         profile_id: profile_id_wait.clone(),
@@ -278,8 +275,7 @@ pub async fn launch_client(
                 );
             }
             Err(_) => {
-                let _ = app_handle_wait.emit_to(
-                    "main",
+                let _ = app_handle_wait.emit(
                     "client_close",
                     CloseState {
                         profile_id: profile_id_wait.clone(),

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import type { IGroup } from "../types/group";
 import type { IProfile } from "../types/profile";
 import type { IState } from "../types/state";
-import { getWatchStartedAt } from "../utils/relaunch";
+import { getGroupTimerStartedAt, getWatchStartedAt } from "../utils/relaunch";
 
 export interface IForceRestartCountdown {
     remainingMs: number;
@@ -32,6 +33,32 @@ export function useForceRestartCountdown(
     if (launchedAt === null) return null;
 
     return { remainingMs: launchedAt + minutes * 60_000 - now };
+}
+
+/**
+ * Counts down to the next force relaunch for a group whose timer is running.
+ * Returns null when the group has no interval or has not been launched.
+ */
+export function useGroupForceRestartCountdown(
+    group: IGroup | null,
+): IForceRestartCountdown | null {
+    const minutes = group?.forceRestartMinutes ?? 0;
+    const groupId = group?.id;
+    const [now, setNow] = useState(() => Date.now());
+
+    useEffect(() => {
+        if (!groupId || minutes <= 0) return;
+        setNow(Date.now());
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [groupId, minutes]);
+
+    if (!group || minutes <= 0) return null;
+
+    const startedAt = getGroupTimerStartedAt(group.id);
+    if (startedAt === null) return null;
+
+    return { remainingMs: startedAt + minutes * 60_000 - now };
 }
 
 export function formatCountdown(ms: number): string {

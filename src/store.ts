@@ -66,11 +66,27 @@ export const useStore = create<StoreState>()((set) => ({
             };
         }),
     updateState: (newState) =>
-        set((state) => ({
-            states: state.states.map((s) =>
-                s.profileId === newState.profileId ? newState : s,
-            ),
-        })),
+        set((state) => {
+            if (!state.states.some((s) => s.profileId === newState.profileId)) {
+                return { states: [...state.states, newState] };
+            }
+
+            return {
+                states: state.states.map((s) => {
+                    if (s.profileId !== newState.profileId) return s;
+                    // The launch result can arrive after the client_open event for
+                    // the same process; never downgrade an observed connection.
+                    if (
+                        s.pid === newState.pid &&
+                        s.connected &&
+                        !newState.connected
+                    ) {
+                        return s;
+                    }
+                    return newState;
+                }),
+            };
+        }),
     selectedIndex: null,
     setSelectedIndex: (index) => set(() => ({ selectedIndex: index })),
 }));
@@ -141,6 +157,49 @@ export const useVersionStore = create<VersionState>()((set) => ({
     setOpiumware: (version) => set(() => ({ opiumware: version })),
 }));
 
+export type ViewMode = "standard" | "compact";
+
+export interface ViewState {
+    mode: ViewMode;
+    setMode: (mode: ViewMode) => void;
+    toggleMode: () => void;
+}
+
+export const VIEW_MODE_KEY = "raptor-view-mode";
+
+function initialViewMode(): ViewMode {
+    try {
+        const stored = localStorage.getItem(VIEW_MODE_KEY);
+        if (stored === "standard" || stored === "compact") return stored;
+    } catch {
+        // localStorage may be unavailable; the standard layout still works.
+    }
+    return "standard";
+}
+
+function persistViewMode(mode: ViewMode) {
+    try {
+        localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {
+        // A storage failure should not affect switching layouts.
+    }
+}
+
+export const useViewStore = create<ViewState>()((set) => ({
+    mode: initialViewMode(),
+    setMode: (mode) => {
+        persistViewMode(mode);
+        set(() => ({ mode }));
+    },
+    toggleMode: () =>
+        set((state) => {
+            const mode: ViewMode =
+                state.mode === "standard" ? "compact" : "standard";
+            persistViewMode(mode);
+            return { mode };
+        }),
+}));
+
 export interface TabState {
     tab: number;
     tabCount: number;
@@ -151,6 +210,53 @@ export const useTabStore = create<TabState>()((set) => ({
     tab: 0,
     tabCount: 2,
     setTab: (tab) => set(() => ({ tab })),
+}));
+
+export interface ExecutorUIState {
+    open: boolean;
+    selectedPort: number | null;
+    width: number;
+    setOpen: (open: boolean) => void;
+    setSelectedPort: (port: number | null) => void;
+    setWidth: (width: number) => void;
+    show: (port: number) => void;
+}
+
+export const EXECUTOR_PANEL_MIN_WIDTH = 260;
+export const EXECUTOR_PANEL_MAX_WIDTH = 2400;
+export const EXECUTOR_PANEL_DEFAULT_WIDTH = 320;
+export const EXECUTOR_PANEL_WIDTH_KEY = "raptor-executor-panel-width";
+
+function initialExecutorWidth() {
+    try {
+        const stored = Number(localStorage.getItem(EXECUTOR_PANEL_WIDTH_KEY));
+        if (
+            Number.isFinite(stored) &&
+            stored >= EXECUTOR_PANEL_MIN_WIDTH &&
+            stored <= EXECUTOR_PANEL_MAX_WIDTH
+        ) {
+            return stored;
+        }
+    } catch {
+        // localStorage may be unavailable; the default width still works.
+    }
+    return EXECUTOR_PANEL_DEFAULT_WIDTH;
+}
+
+export const useExecutorStore = create<ExecutorUIState>()((set) => ({
+    open: false,
+    selectedPort: null,
+    width: initialExecutorWidth(),
+    setOpen: (open) => set(() => ({ open })),
+    setSelectedPort: (selectedPort) => set(() => ({ selectedPort })),
+    setWidth: (width) =>
+        set(() => ({
+            width: Math.min(
+                EXECUTOR_PANEL_MAX_WIDTH,
+                Math.max(EXECUTOR_PANEL_MIN_WIDTH, width),
+            ),
+        })),
+    show: (port) => set(() => ({ open: true, selectedPort: port })),
 }));
 
 export interface FilterState {

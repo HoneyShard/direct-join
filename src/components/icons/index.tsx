@@ -1,5 +1,6 @@
 export { default as ClientIcon } from "./ClientIcon";
 export { default as CloseIcon } from "./CloseIcon";
+export { default as ExecutorIcon } from "./ExecutorIcon";
 export { default as FileIcon } from "./FileIcon";
 export { default as FunnelIcon } from "./FunnelIcon";
 export { default as LaunchIcon } from "./LaunchIcon";
@@ -10,3 +11,4 @@ export { default as PlusIcon } from "./PlusIcon";
 export { default as SettingsIcon } from "./SettingsIcon";
 export { default as StopIcon } from "./StopIcon";
 export { default as TrashIcon } from "./TrashIcon";
+export { default as ViewIcon } from "./ViewIcon";

@@ -36,6 +36,7 @@ export default function ManagerButton({
         fontSize: 14,
         fontWeight: 700,
         marginTop: 1,
+        whiteSpace: "nowrap",
     };
 
     return (
