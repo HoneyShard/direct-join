@@ -17,6 +17,12 @@ pub struct Group {
     #[serde(default)]
     pub jobId: Option<String>,
     #[serde(default)]
+    pub privateServerLink: Option<String>,
+    #[serde(default)]
+    pub joinMethod: Option<String>,
+    #[serde(default)]
+    pub rejoin: Option<crate::config::JoinSettings>,
+    #[serde(default)]
     pub client: Option<String>,
     /// Force relaunch the whole group every N minutes, 0 disables
     #[serde(default)]

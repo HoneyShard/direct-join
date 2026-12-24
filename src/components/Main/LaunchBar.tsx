@@ -114,7 +114,7 @@ export default function LaunchBar({ profile, state }: Props) {
                     style={placeIdStyle}
                     placeholder={
                         profile
-                            ? "Place ID (direct join)"
+                            ? "Place ID or private link"
                             : "Select an account to launch"
                     }
                     value={placeId}

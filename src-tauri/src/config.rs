@@ -75,6 +75,17 @@ pub async fn update_decompiler(
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[allow(non_snake_case)]
 #[serde(default)]
+pub struct JoinSettings {
+    /// "place", "job", "private" (rejoin may also be "same")
+    pub method: String,
+    pub placeId: Option<u64>,
+    pub jobId: Option<String>,
+    pub privateServerLink: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[allow(non_snake_case)]
+#[serde(default)]
 pub struct AutoRelaunch {
     pub onCrash: bool,
     pub onOffline: bool,
@@ -98,6 +109,12 @@ pub struct Profile {
     pub placeId: Option<u64>,
     #[serde(default)]
     pub jobId: Option<String>,
+    #[serde(default)]
+    pub privateServerLink: Option<String>,
+    #[serde(default)]
+    pub joinMethod: Option<String>,
+    #[serde(default)]
+    pub rejoin: Option<JoinSettings>,
     #[serde(default)]
     pub autoRelaunch: AutoRelaunch,
 }

@@ -9,6 +9,7 @@ import type { IGroup } from "../types/group";
 import type { IProfile } from "../types/profile";
 import type { ILaunchTarget } from "../types/state";
 import { startProfile, stopClient } from "./clients";
+import { resolveJoinTarget, resolveRejoinTarget } from "./join";
 import { showConfirmationModal, showErrorModal } from "./modal";
 import {
     noteGroupLaunch,
@@ -118,6 +119,25 @@ function resolveGroupClient(group: IGroup, quiet = false) {
     return client;
 }
 
+/** Group join target, or undefined when the group has no override. */
+function groupJoinTarget(group: IGroup): ILaunchTarget | undefined {
+    const target = resolveJoinTarget(group);
+    if (
+        target.placeId === null &&
+        target.jobId === null &&
+        target.privateServerLink === null
+    ) {
+        return undefined;
+    }
+    return target;
+}
+
+/** Group rejoin target, or undefined to reuse the join target. */
+function groupRejoinTarget(group: IGroup): ILaunchTarget | undefined {
+    if (!group.rejoin || group.rejoin.method === "same") return undefined;
+    return resolveRejoinTarget(group);
+}
+
 /**
  * Launches every account in a group, serialized like normal launches.
  * A group with a place id overrides each member's own place/job for this
@@ -141,10 +161,8 @@ export async function launchGroup(group: IGroup) {
     const client = resolveGroupClient(group);
     if (!client) return;
 
-    const target: ILaunchTarget | undefined =
-        group.placeId != null
-            ? { placeId: group.placeId, jobId: group.jobId?.trim() || null }
-            : undefined;
+    const target = groupJoinTarget(group);
+    const rejoinTarget = groupRejoinTarget(group);
 
     const modal = useModalStore.getState();
     const progressId = crypto.randomUUID();
@@ -172,7 +190,9 @@ export async function launchGroup(group: IGroup) {
             progressText: `Launching ${profile.name ?? profile.username} (${i + 1}/${profiles.length})`,
         });
 
-        const launched = await startProfile(profile.id, client, target)
+        const launched = await startProfile(profile.id, client, target, {
+            rejoinTarget,
+        })
             .then(() => null)
             .catch((err) =>
                 err instanceof Error ? err : new Error(String(err)),
@@ -219,10 +239,11 @@ async function relaunchGroup(group: IGroup, shouldContinue: () => boolean) {
         return;
     }
 
-    const target: ILaunchTarget | undefined =
-        group.placeId != null
-            ? { placeId: group.placeId, jobId: group.jobId?.trim() || null }
-            : undefined;
+    const target = groupJoinTarget(group);
+    const rejoinTarget = groupRejoinTarget(group);
+    // The timer is an automatic relaunch, so prefer the rejoin target and fall
+    // back to each member's own rejoin settings when the group has none.
+    const launchTarget = rejoinTarget ?? target;
 
     // Stop every running account before starting any of them again.
     for (const profile of profiles) {
@@ -246,7 +267,10 @@ async function relaunchGroup(group: IGroup, shouldContinue: () => boolean) {
         // don't spawn a second instance for it.
         if (state?.pid) continue;
 
-        await startProfile(profile.id, client, target).catch((err) => {
+        await startProfile(profile.id, client, launchTarget, {
+            rejoin: true,
+            rejoinTarget,
+        }).catch((err) => {
             const message = err instanceof Error ? err.message : String(err);
             console.error(
                 `Group relaunch failed for ${profile.username}:`,

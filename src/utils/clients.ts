@@ -8,6 +8,7 @@ import {
 import { useConfigStore, useStore, useVersionStore } from "../store";
 import type { IState } from "../types";
 import type { ILaunchTarget } from "../types/state";
+import { resolveJoinTarget, resolveRejoinTarget } from "./join";
 import { updateProfile } from "./profiles";
 import { noteLaunch } from "./relaunch";
 
@@ -85,12 +86,15 @@ async function launchClientUnlocked(
     }).catch((err) => new Error(err));
     if (modified instanceof Error) throw modified;
 
+    const resolvedTarget = target ?? resolveJoinTarget(profile);
+
     const launched = await invoke<IState>("launch_client", {
         client,
         profileId,
         cookie,
-        placeId: target ? target.placeId : (profile.placeId ?? null),
-        jobId: target ? target.jobId : profile.jobId || null,
+        placeId: resolvedTarget.placeId,
+        jobId: resolvedTarget.jobId,
+        privateServerLink: resolvedTarget.privateServerLink,
     }).catch((err) => new Error(err));
     if (launched instanceof Error) throw launched;
 
@@ -115,24 +119,33 @@ export async function startProfile(
     profileId: string,
     client: string,
     target?: ILaunchTarget,
+    options?: { rejoin?: boolean; rejoinTarget?: ILaunchTarget },
 ) {
     const profile = useStore
         .getState()
         .profiles.find((p) => p.id === profileId);
     if (!profile) throw new Error("Profile not found. Please try again.");
 
+    // An explicit target (groups) wins; otherwise profile join settings are
+    // used, or the rejoin settings when this launch is an auto relaunch.
+    const launchTarget =
+        target ??
+        (options?.rejoin
+            ? resolveRejoinTarget(profile)
+            : resolveJoinTarget(profile));
+
     const launched = await launchClient(
         client,
         profile.id,
         profile.cookie,
-        target,
+        launchTarget,
     );
     if (client === CLIENT_NAME_VANILLA) {
         launched.connected = true;
         launched.client = CLIENT_NAME_VANILLA;
     }
     useStore.getState().updateState(launched);
-    noteLaunch(profile.id, client, target);
+    noteLaunch(profile.id, client, target, options?.rejoinTarget);
 }
 
 /**

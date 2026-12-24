@@ -1,3 +1,5 @@
+import type { IRejoinSettings, JoinMethod } from "./join";
+
 export interface IAutoRelaunch {
     onCrash: boolean;
     onOffline: boolean;
@@ -21,8 +23,13 @@ export interface IProfile {
     thumbnail: string | null;
     note: string;
     lastPlayedAt: number;
+    /** Joiner target: place/job/private link depending on joinMethod. */
     placeId?: number | null;
     jobId?: string | null;
+    privateServerLink?: string | null;
+    joinMethod?: JoinMethod | null;
+    /** Rejoiner target used by auto relaunch, null reuses the joiner. */
+    rejoin?: IRejoinSettings | null;
     autoRelaunch?: IAutoRelaunch;
 }
 

@@ -34,6 +34,8 @@ interface Watch {
     preempted: boolean;
     /** Group launch target, replayed on relaunch. Undefined uses profile settings. */
     target?: ILaunchTarget;
+    /** Group rejoin target, replayed instead of target on relaunch. */
+    rejoinTarget?: ILaunchTarget;
 }
 
 interface PresenceSample {
@@ -114,6 +116,7 @@ export function noteLaunch(
     profileId: string,
     client: string,
     target?: ILaunchTarget,
+    rejoinTarget?: ILaunchTarget,
 ) {
     const previous = watched.get(profileId);
     watched.set(profileId, {
@@ -126,6 +129,7 @@ export function noteLaunch(
         waitingForFlag: false,
         preempted: false,
         target,
+        rejoinTarget,
     });
     // A launched client is at least online; refresh presence on the next tick
     presenceSamples.delete(profileId);
@@ -254,7 +258,14 @@ async function relaunch(profileId: string, reason: string) {
         }
 
         const { startProfile } = await import("./clients");
-        await startProfile(profileId, watch.client, watch.target);
+        // Undefined targets are resolved at relaunch time so edits made while
+        // the client is running take effect on the next auto relaunch.
+        await startProfile(
+            profileId,
+            watch.client,
+            watch.rejoinTarget ?? watch.target,
+            { rejoin: true, rejoinTarget: watch.rejoinTarget },
+        );
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         console.error(`Auto relaunch failed for ${profileId}:`, message);

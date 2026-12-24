@@ -4,35 +4,64 @@ import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { UI_STYLES } from "../../constants/ui";
 import type { IEditProfileModalProps } from "../../types/editProfileModal";
+import type { IRejoinSettings, JoinMethod } from "../../types/join";
 import { DEFAULT_AUTO_RELAUNCH } from "../../types/profile";
 import { updateProfile } from "../../utils";
+import {
+    inferJoinMethod,
+    type JoinFormFields,
+    normalizePrivateLinkFields,
+    validateJoinFields,
+} from "../../utils/join";
 import { showErrorModal } from "../../utils/modal";
 import Input from "../EditProfileModal/Input";
 import Text from "../EditProfileModal/Text";
 import Title from "../EditProfileModal/Title";
 import Button from "../Shared/Button";
+import JoinTargetFields from "../Shared/JoinTargetFields";
 
 export default function RelaunchModal({
     profile,
     destruct,
 }: IEditProfileModalProps) {
-    const placeIdRef =
-        useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
-    const jobIdRef =
-        useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
     const minutesRef =
         useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
     const initial = profile.autoRelaunch ?? DEFAULT_AUTO_RELAUNCH;
     const [onCrash, setOnCrash] = useState(initial.onCrash);
     const [onOffline, setOnOffline] = useState(initial.onOffline);
+    const [join, setJoin] = useState<JoinFormFields>(() => ({
+        method: inferJoinMethod(profile),
+        placeId: profile.placeId?.toString() ?? "",
+        jobId: profile.jobId ?? "",
+        privateServerLink: profile.privateServerLink ?? "",
+    }));
+    const [rejoin, setRejoin] = useState<JoinFormFields>(() => ({
+        method: profile.rejoin?.method ?? "same",
+        placeId: profile.rejoin?.placeId?.toString() ?? "",
+        jobId: profile.rejoin?.jobId ?? "",
+        privateServerLink: profile.rejoin?.privateServerLink ?? "",
+    }));
+
+    function toNumber(text: string): number | null {
+        const trimmed = text.trim();
+        return trimmed ? Number(trimmed) : null;
+    }
 
     async function save() {
-        const placeIdText = placeIdRef.current?.[0].trim() ?? "";
-        const minutesText = minutesRef.current?.[0].trim() ?? "";
-        if (placeIdText && !/^\d+$/.test(placeIdText)) {
-            showErrorModal("Invalid Place ID", "Place ID must be a number.");
+        const joinFields = normalizePrivateLinkFields(join);
+        const rejoinFields = normalizePrivateLinkFields(rejoin);
+
+        const joinError = validateJoinFields(joinFields, "Joiner");
+        if (joinError) {
+            showErrorModal("Invalid Joiner settings", joinError);
             return;
         }
+        const rejoinError = validateJoinFields(rejoinFields, "Rejoiner");
+        if (rejoinError) {
+            showErrorModal("Invalid Rejoiner settings", rejoinError);
+            return;
+        }
+        const minutesText = minutesRef.current?.[0].trim() ?? "";
         if (minutesText && !/^\d+$/.test(minutesText)) {
             showErrorModal(
                 "Invalid restart interval",
@@ -41,10 +70,24 @@ export default function RelaunchModal({
             return;
         }
 
+        const nextRejoin: IRejoinSettings | null =
+            rejoinFields.method === "same"
+                ? null
+                : {
+                      method: rejoinFields.method,
+                      placeId: toNumber(rejoinFields.placeId),
+                      jobId: rejoinFields.jobId.trim() || null,
+                      privateServerLink:
+                          rejoinFields.privateServerLink.trim() || null,
+                  };
+
         await updateProfile({
             ...profile,
-            placeId: placeIdText ? Number(placeIdText) : null,
-            jobId: jobIdRef.current?.[0].trim() || null,
+            joinMethod: joinFields.method as JoinMethod,
+            placeId: toNumber(joinFields.placeId),
+            jobId: joinFields.jobId.trim() || null,
+            privateServerLink: joinFields.privateServerLink.trim() || null,
+            rejoin: nextRejoin,
             autoRelaunch: {
                 onCrash,
                 onOffline,
@@ -60,6 +103,7 @@ export default function RelaunchModal({
         left: "50%",
         display: "flex",
         flexDirection: "column",
+        gap: UI_STYLES.SPACING.MEDIUM,
         minWidth: UI_STYLES.DIMENSIONS.MODAL_MIN_WIDTH,
         maxHeight: "calc(100vh - 32px)",
         overflowY: "auto",
@@ -68,6 +112,22 @@ export default function RelaunchModal({
         border: `1px solid ${UI_STYLES.COLORS.BORDER}`,
         borderRadius: UI_STYLES.DIMENSIONS.MODAL_BORDER_RADIUS,
         zIndex: 100,
+    };
+
+    const sectionStyle: CSSProperties = {
+        display: "flex",
+        flexDirection: "column",
+        gap: UI_STYLES.SPACING.MEDIUM,
+        padding: UI_STYLES.SPACING.MEDIUM,
+        border: `1px solid ${UI_STYLES.COLORS.BORDER}`,
+        borderRadius: UI_STYLES.SPACING.MEDIUM,
+    };
+
+    const sectionTitleStyle: CSSProperties = {
+        color: UI_STYLES.COLORS.TEXT_BRIGHT,
+        fontFamily: UI_STYLES.TYPOGRAPHY.FONT_FAMILY_AVENIR,
+        fontSize: UI_STYLES.TYPOGRAPHY.FONT_SIZE_NORMAL,
+        fontWeight: UI_STYLES.TYPOGRAPHY.FONT_WEIGHT_BOLD,
     };
 
     const checkStyle: CSSProperties = {
@@ -106,24 +166,29 @@ export default function RelaunchModal({
                 style={style}
             >
                 <Title>Relaunch Settings</Title>
-                <Text>Place ID to join on launch. (optional)</Text>
-                <Input
-                    ref={placeIdRef}
-                    placeholder="e.g. 920587237"
-                    defaultValue={profile.placeId?.toString() ?? ""}
-                />
-                <Text>Server Job ID. (optional)</Text>
-                <Input
-                    ref={jobIdRef}
-                    placeholder="Leave empty for any server"
-                    defaultValue={profile.jobId ?? ""}
-                />
-                <Text>Force restart every N minutes. (0 = off)</Text>
-                <Input
-                    ref={minutesRef}
-                    placeholder="0"
-                    defaultValue={initial.forceRestartMinutes.toString()}
-                />
+                <div style={sectionStyle}>
+                    <span style={sectionTitleStyle}>Joiner</span>
+                    <JoinTargetFields value={join} onChange={setJoin} />
+                </div>
+                <div style={sectionStyle}>
+                    <span style={sectionTitleStyle}>
+                        Rejoiner (auto relaunch)
+                    </span>
+                    <JoinTargetFields
+                        value={rejoin}
+                        onChange={setRejoin}
+                        allowSame
+                        methodLabel="Rejoin method"
+                    />
+                </div>
+                <div>
+                    <Text>Force restart every N minutes. (0 = off)</Text>
+                    <Input
+                        ref={minutesRef}
+                        placeholder="0"
+                        defaultValue={initial.forceRestartMinutes.toString()}
+                    />
+                </div>
                 <label style={checkStyle}>
                     <input
                         type="checkbox"

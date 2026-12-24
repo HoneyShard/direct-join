@@ -1,4 +1,5 @@
 use reqwest::Client;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use tauri::AppHandle;
@@ -157,14 +158,200 @@ fn percent_encode(input: &str) -> String {
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PrivateCodeKind {
+    Link,
+    Access,
+}
+
+#[derive(Debug, Clone)]
+enum PrivateServerInput {
+    Direct {
+        place_id: Option<u64>,
+        code: String,
+        kind: PrivateCodeKind,
+    },
+    Share { link_id: String, link_type: String },
+}
+
+fn first_capture(pattern: &str, input: &str) -> Option<String> {
+    Regex::new(pattern)
+        .ok()?
+        .captures(input)?
+        .get(1)
+        .map(|m| m.as_str().to_string())
+}
+
+/// Accepts old `privateServerLinkCode` links, `accessCode` links, new
+/// `roblox.com/share?code=...` links, and bare link codes.
+fn parse_private_server_input(input: &str) -> Result<PrivateServerInput, String> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err("Private server link is empty.".into());
+    }
+
+    let is_share_link = Regex::new(r"(?i)roblox\.com/share\b")
+        .map(|re| re.is_match(input))
+        .unwrap_or(false);
+    if is_share_link {
+        if let Some(link_id) = first_capture(r"(?i)[?&]code=([A-Za-z0-9_-]+)", input) {
+            let link_type = first_capture(r"(?i)[?&]type=([A-Za-z]+)", input)
+                .unwrap_or_else(|| "Server".into());
+            return Ok(PrivateServerInput::Share { link_id, link_type });
+        }
+    }
+
+    let place_id = first_capture(
+        r"(?i)(?:roblox\.com/(?:[a-z]{2,3}(?:-[a-z]{2,4})?/)?games/|placeId=)(\d+)",
+        input,
+    )
+    .and_then(|id| id.parse::<u64>().ok());
+
+    if let Some(code) = first_capture(
+        r"(?i)(?:privateServerLinkCode|linkCode)=([A-Za-z0-9_-]+)",
+        input,
+    ) {
+        return Ok(PrivateServerInput::Direct {
+            place_id,
+            code,
+            kind: PrivateCodeKind::Link,
+        });
+    }
+    if let Some(code) = first_capture(r"(?i)accessCode=([A-Za-z0-9_-]+)", input) {
+        return Ok(PrivateServerInput::Direct {
+            place_id,
+            code,
+            kind: PrivateCodeKind::Access,
+        });
+    }
+    if Regex::new(r"^[A-Za-z0-9_-]+$")
+        .map(|re| re.is_match(input))
+        .unwrap_or(false)
+    {
+        return Ok(PrivateServerInput::Direct {
+            place_id,
+            code: input.to_string(),
+            kind: PrivateCodeKind::Link,
+        });
+    }
+
+    Err("Could not find a private server link code. Paste the full private server link.".into())
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(non_snake_case)]
+struct ShareLinkResponse {
+    privateServerInviteData: Option<ShareLinkInvite>,
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(non_snake_case)]
+struct ShareLinkInvite {
+    status: String,
+    placeId: u64,
+    linkCode: String,
+}
+
+/// Resolves a new-style share link into the place id and private link code.
+async fn resolve_share_link(
+    app_handle: &AppHandle,
+    cookie: &str,
+    link_id: &str,
+    link_type: &str,
+) -> Result<(u64, String), String> {
+    let client = Client::new();
+    let body = serde_json::json!({ "linkId": link_id, "linkType": link_type });
+    let mut csrf = String::new();
+
+    for _ in 0..2 {
+        let response = client
+            .post("https://apis.roblox.com/sharelinks/v1/resolve-link")
+            .header("Cookie", format!(".ROBLOSECURITY={}", cookie))
+            .header("User-Agent", user_agent(app_handle))
+            .header("Referer", "https://www.roblox.com/")
+            .header("Content-Type", "application/json")
+            .header("x-csrf-token", &csrf)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if response.status().as_u16() == 403 {
+            if let Some(token) = response.headers().get("x-csrf-token") {
+                csrf = token.to_str().map_err(|e| e.to_string())?.to_string();
+                continue;
+            }
+        }
+        if !response.status().is_success() {
+            return Err(format!(
+                "Could not resolve private server link: {}",
+                response.status()
+            ));
+        }
+
+        let body = response
+            .json::<ShareLinkResponse>()
+            .await
+            .map_err(|e| e.to_string())?;
+        let invite = body
+            .privateServerInviteData
+            .filter(|invite| invite.status.eq_ignore_ascii_case("valid"))
+            .ok_or_else(|| {
+                "This private server link is invalid or has expired.".to_string()
+            })?;
+        if invite.placeId == 0 || invite.linkCode.is_empty() {
+            return Err("This link does not point to a private server.".into());
+        }
+        return Ok((invite.placeId, invite.linkCode));
+    }
+
+    Err("Could not obtain a CSRF token from Roblox.".into())
+}
+
+/// Resolves the private server link to (place id, code, code kind).
+async fn resolve_private_server(
+    app_handle: &AppHandle,
+    cookie: &str,
+    input: &str,
+    fallback_place_id: Option<u64>,
+) -> Result<(u64, String, PrivateCodeKind), String> {
+    match parse_private_server_input(input)? {
+        PrivateServerInput::Direct {
+            place_id,
+            code,
+            kind,
+        } => {
+            let place_id = place_id.or(fallback_place_id).ok_or_else(|| {
+                "This private server link has no Place ID. Add a Place ID.".to_string()
+            })?;
+            Ok((place_id, code, kind))
+        }
+        PrivateServerInput::Share { link_id, link_type } => {
+            let (place_id, code) =
+                resolve_share_link(app_handle, cookie, &link_id, &link_type).await?;
+            Ok((place_id, code, PrivateCodeKind::Link))
+        }
+    }
+}
+
 /// Builds the `roblox-player:` URL that makes the player join `place_id` directly,
-/// optionally into a specific server (`job_id`).
+/// optionally into a specific server (`job_id`) or a private server.
 pub async fn build_join_url(
     app_handle: &AppHandle,
     cookie: &str,
-    place_id: u64,
+    place_id: Option<u64>,
     job_id: Option<&str>,
+    private_server_link: Option<&str>,
 ) -> Result<String, String> {
+    // Resolve private links before minting a ticket so a bad link fails fast.
+    let private_target = match private_server_link
+        .map(str::trim)
+        .filter(|link| !link.is_empty())
+    {
+        Some(link) => Some(resolve_private_server(app_handle, cookie, link, place_id).await?),
+        None => None,
+    };
+
     let ticket = fetch_auth_ticket(app_handle, cookie).await?;
 
     let nanos = std::time::SystemTime::now()
@@ -174,17 +361,32 @@ pub async fn build_join_url(
     let tracker_id = 100_000_000_000u128 + nanos % 899_999_999_999u128;
     let timestamp = nanos / 1_000_000;
 
-    let launcher_url = match job_id.filter(|j| !j.is_empty()) {
-        Some(job) => format!(
-            "https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestGameJob&browserTrackerId={}&placeId={}&gameId={}&isPlayTogetherGame=false&isTeleport=true",
-            tracker_id,
-            place_id,
-            percent_encode(job)
-        ),
-        None => format!(
-            "https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestGame&browserTrackerId={}&placeId={}&isPlayTogetherGame=false",
-            tracker_id, place_id
-        ),
+    let launcher_url = if let Some((private_place_id, code, kind)) = private_target {
+        let code = percent_encode(&code);
+        let param = match kind {
+            PrivateCodeKind::Link => "linkCode",
+            PrivateCodeKind::Access => "accessCode",
+        };
+        format!(
+            "https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestPrivateGame&browserTrackerId={}&placeId={}&{}={}&isPlayTogetherGame=false",
+            tracker_id, private_place_id, param, code
+        )
+    } else {
+        match place_id {
+            Some(place_id) => match job_id.filter(|j| !j.is_empty()) {
+                Some(job) => format!(
+                    "https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestGameJob&browserTrackerId={}&placeId={}&gameId={}&isPlayTogetherGame=false&isTeleport=true",
+                    tracker_id,
+                    place_id,
+                    percent_encode(job)
+                ),
+                None => format!(
+                    "https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestGame&browserTrackerId={}&placeId={}&isPlayTogetherGame=false",
+                    tracker_id, place_id
+                ),
+            },
+            None => return Err("No place or private server selected.".into()),
+        }
     };
 
     Ok(format!(

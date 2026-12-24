@@ -151,6 +151,7 @@ pub async fn launch_client(
     cookie: String,
     place_id: Option<u64>,
     job_id: Option<String>,
+    private_server_link: Option<String>,
 ) -> Result<State, String> {
     let app_data_dir = app_handle.path().app_data_dir().unwrap();
 
@@ -162,13 +163,24 @@ pub async fn launch_client(
 
     let profile_dir = app_data_dir.join("environments").join(&profile_id);
 
-    // With a place id the player is handed a roblox-player: URL and joins straight into the game
-    let join_url = match place_id {
-        Some(place_id) => Some(
-            crate::roblox::build_join_url(&app_handle, &cookie, place_id, job_id.as_deref())
-                .await?,
+    // With a place id (or a private server link) the player is handed a
+    // roblox-player: URL and joins straight into the game.
+    let has_private_link = private_server_link
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|link| !link.is_empty());
+    let join_url = match (place_id, has_private_link) {
+        (Some(_), _) | (None, true) => Some(
+            crate::roblox::build_join_url(
+                &app_handle,
+                &cookie,
+                place_id,
+                job_id.as_deref(),
+                private_server_link.as_deref(),
+            )
+            .await?,
         ),
-        None => None,
+        (None, false) => None,
     };
 
     // The player reads `-protocolString <roblox-player: url>` from its arguments

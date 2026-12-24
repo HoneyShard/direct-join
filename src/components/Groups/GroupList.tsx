@@ -8,6 +8,7 @@ import { useGroupStore, useStore } from "../../store";
 import type { IGroup } from "../../types/group";
 import { oklch } from "../../utils/colors";
 import { launchGroup, stopGroup } from "../../utils/groups";
+import { inferJoinMethod } from "../../utils/join";
 import { scaledPx } from "../../utils/scale";
 import { LaunchIcon, PlusIcon, StopIcon } from "../icons";
 import ManagerButton from "../Main/ManagerButton";
@@ -264,11 +265,17 @@ export default function GroupList() {
                                                         profile.id === id,
                                                 ),
                                             ).length;
+                                        const joinMethod =
+                                            inferJoinMethod(group);
+                                        const targetLabel =
+                                            joinMethod === "private"
+                                                ? "Private server"
+                                                : group.placeId
+                                                  ? `Place ${group.placeId}${joinMethod === "job" ? " (job)" : ""}`
+                                                  : null;
                                         const details = [
                                             `${memberCount} account${memberCount === 1 ? "" : "s"}`,
-                                            group.placeId
-                                                ? `Place ${group.placeId}`
-                                                : null,
+                                            targetLabel,
                                             group.client,
                                             group.forceRestartMinutes
                                                 ? `Relaunch ${group.forceRestartMinutes}m`

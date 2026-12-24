@@ -1,6 +1,6 @@
-import { motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { motion } from "motion/react";
 import type React from "react";
 import type { CSSProperties } from "react";
 import { useEffect, useRef } from "react";
@@ -144,7 +144,7 @@ export default function EditProfileModal({
         }
 
         const newProfile: IProfile = {
-            id: profile.id,
+            ...profile,
             name: nameRef.current[0] || null,
             cookie: cookieRef.current[0],
             userId: robloxProfile.id,

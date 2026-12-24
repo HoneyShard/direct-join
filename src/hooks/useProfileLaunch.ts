@@ -3,7 +3,21 @@ import { useConfigStore, useModalStore, useStore } from "../store";
 import type { IProfile } from "../types/profile";
 import type { IState } from "../types/state";
 import { startProfile, stopClient, updateProfile } from "../utils";
+import {
+    inferJoinMethod,
+    inspectPrivateServerInput,
+    looksLikePrivateServerLink,
+} from "../utils/join";
 import { showErrorModal } from "../utils/modal";
+
+/** What the quick join field should show for the profile's current target. */
+function quickJoinValue(profile: IProfile | null): string {
+    if (!profile) return "";
+    if (inferJoinMethod(profile) === "private" && profile.privateServerLink) {
+        return profile.privateServerLink;
+    }
+    return profile.placeId?.toString() ?? "";
+}
 
 /**
  * Shared place-id editing and launch/stop behavior for a single profile.
@@ -16,24 +30,60 @@ export default function useProfileLaunch(
     const modal = useModalStore();
     const config = useConfigStore();
 
-    const [placeId, setPlaceId] = useState(profile?.placeId?.toString() ?? "");
+    const [placeId, setPlaceId] = useState(() => quickJoinValue(profile));
 
-    // Keep the field in sync when the place id is changed from the relaunch settings
+    // Keep the field in sync when the target is changed from the relaunch settings
     useEffect(() => {
-        setPlaceId(profile?.placeId?.toString() ?? "");
-    }, [profile?.placeId]);
+        setPlaceId(quickJoinValue(profile));
+    }, [profile]);
 
-    /** Saves the place id field to the profile. Returns false if it is invalid. */
+    /** Saves the quick join field. Accepts a place id or a private server link. */
     async function commitPlaceId() {
         if (!profile) return true;
         const text = placeId.trim();
+        const info = inspectPrivateServerInput(text);
+
+        // Full private-server links are handled here too; the profile is
+        // switched to the private joiner so the link is actually used.
+        if (text && looksLikePrivateServerLink(text)) {
+            const nextPlaceId = info.placeId ?? profile.placeId ?? null;
+            if (!info.isShareLink && !nextPlaceId) {
+                showErrorModal(
+                    "Invalid Private Server Link",
+                    "This private server link has no Place ID. Add a Place ID first.",
+                );
+                return false;
+            }
+            await updateProfile({
+                ...profile,
+                placeId: nextPlaceId,
+                privateServerLink: text,
+                joinMethod: "private",
+            });
+            setPlaceId(text);
+            return true;
+        }
+
         if (text && !/^\d+$/.test(text)) {
-            showErrorModal("Invalid Place ID", "Place ID must be a number.");
+            showErrorModal(
+                "Invalid Place ID",
+                "Enter a numeric Place ID or paste a full private server link.",
+            );
             return false;
         }
         const next = text ? Number(text) : null;
-        if (next !== (profile.placeId ?? null)) {
-            await updateProfile({ ...profile, placeId: next });
+        const wasPrivate = inferJoinMethod(profile) === "private";
+        if (next !== (profile.placeId ?? null) || wasPrivate) {
+            await updateProfile({
+                ...profile,
+                placeId: next,
+                // A numeric/empty value replaces a private link, but job-id
+                // targets keep their job as before.
+                joinMethod: wasPrivate ? "place" : profile.joinMethod,
+                privateServerLink: wasPrivate
+                    ? null
+                    : profile.privateServerLink,
+            });
         }
         return true;
     }

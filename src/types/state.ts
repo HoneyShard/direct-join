@@ -14,8 +14,9 @@ export interface ICloseState {
     exitCode: number;
 }
 
-/** Overrides the profile's own place/job when launching (used by groups). */
+/** Overrides the profile's own join settings when launching (used by groups). */
 export interface ILaunchTarget {
     placeId: number | null;
     jobId: string | null;
+    privateServerLink: string | null;
 }

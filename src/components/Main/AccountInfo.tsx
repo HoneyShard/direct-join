@@ -277,7 +277,7 @@ export default function AccountInfo({ profile, state }: Props) {
                     <div style={bottomContainerStyle}>
                         <input
                             style={placeIdStyle}
-                            placeholder="Place ID (direct join)"
+                            placeholder="Place ID or private link"
                             value={placeId}
                             disabled={!!state.pid}
                             onChange={(e) => setPlaceId(e.target.value)}

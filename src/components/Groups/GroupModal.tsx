@@ -5,7 +5,14 @@ import { createPortal } from "react-dom";
 import { UI_STYLES } from "../../constants/ui";
 import { useConfigStore, useStore } from "../../store";
 import type { IGroup } from "../../types/group";
+import type { IRejoinSettings } from "../../types/join";
 import { deleteGroup, saveGroup } from "../../utils/groups";
+import {
+    inferJoinMethod,
+    type JoinFormFields,
+    normalizePrivateLinkFields,
+    validateJoinFields,
+} from "../../utils/join";
 import { showConfirmationModal, showErrorModal } from "../../utils/modal";
 import { scaledPx } from "../../utils/scale";
 import Input from "../EditProfileModal/Input";
@@ -13,6 +20,7 @@ import Text from "../EditProfileModal/Text";
 import Title from "../EditProfileModal/Title";
 import Thumbnail from "../Main/Thumbnail";
 import Button from "../Shared/Button";
+import JoinTargetFields from "../Shared/JoinTargetFields";
 
 interface Props {
     group?: IGroup | null;
@@ -24,13 +32,21 @@ export default function GroupModal({ group, destruct }: Props) {
     const config = useConfigStore();
     const nameRef =
         useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
-    const placeIdRef =
-        useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
-    const jobIdRef =
-        useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
     const forceRestartRef =
         useRef<[string, React.Dispatch<React.SetStateAction<string>>]>(null);
     const [client, setClient] = useState(group?.client ?? "");
+    const [join, setJoin] = useState<JoinFormFields>(() => ({
+        method: inferJoinMethod(group ?? {}),
+        placeId: group?.placeId?.toString() ?? "",
+        jobId: group?.jobId ?? "",
+        privateServerLink: group?.privateServerLink ?? "",
+    }));
+    const [rejoin, setRejoin] = useState<JoinFormFields>(() => ({
+        method: group?.rejoin?.method ?? "same",
+        placeId: group?.rejoin?.placeId?.toString() ?? "",
+        jobId: group?.rejoin?.jobId ?? "",
+        privateServerLink: group?.rejoin?.privateServerLink ?? "",
+    }));
     const [selected, setSelected] = useState<Set<string>>(
         () => new Set(group?.profileIds ?? []),
     );
@@ -64,19 +80,18 @@ export default function GroupModal({ group, destruct }: Props) {
 
     async function save() {
         const name = nameRef.current?.[0].trim() ?? "";
-        const placeIdText = placeIdRef.current?.[0].trim() ?? "";
-        const jobIdText = jobIdRef.current?.[0].trim() ?? "";
         const forceRestartText = forceRestartRef.current?.[0].trim() ?? "";
+        const joinFields = normalizePrivateLinkFields(join);
+        const rejoinFields = normalizePrivateLinkFields(rejoin);
 
-        if (placeIdText && !/^\d+$/.test(placeIdText)) {
-            showErrorModal("Invalid Place ID", "Place ID must be a number.");
+        const joinError = validateJoinFields(joinFields, "Joiner");
+        if (joinError) {
+            showErrorModal("Invalid Joiner settings", joinError);
             return;
         }
-        if (jobIdText && !placeIdText) {
-            showErrorModal(
-                "Invalid Server Job ID",
-                "A Server Job ID requires a Place ID.",
-            );
+        const rejoinError = validateJoinFields(rejoinFields, "Rejoiner");
+        if (rejoinError) {
+            showErrorModal("Invalid Rejoiner settings", rejoinError);
             return;
         }
         if (forceRestartText && !/^\d+$/.test(forceRestartText)) {
@@ -87,14 +102,33 @@ export default function GroupModal({ group, destruct }: Props) {
             return;
         }
 
+        const toNumber = (text: string) => {
+            const trimmed = text.trim();
+            return trimmed ? Number(trimmed) : null;
+        };
+        const nextRejoin: IRejoinSettings | null =
+            rejoinFields.method === "same"
+                ? null
+                : {
+                      method: rejoinFields.method,
+                      placeId: toNumber(rejoinFields.placeId),
+                      jobId: rejoinFields.jobId.trim() || null,
+                      privateServerLink:
+                          rejoinFields.privateServerLink.trim() || null,
+                  };
+
         const newGroup: IGroup = {
             id: group?.id ?? Date.now().toString(36),
             name: name || "New Group",
             profileIds: store.profiles
                 .filter((profile) => selected.has(profile.id))
                 .map((profile) => profile.id),
-            placeId: placeIdText ? Number(placeIdText) : null,
-            jobId: jobIdText || null,
+            joinMethod:
+                joinFields.method === "same" ? "place" : joinFields.method,
+            placeId: toNumber(joinFields.placeId),
+            jobId: joinFields.jobId.trim() || null,
+            privateServerLink: joinFields.privateServerLink.trim() || null,
+            rejoin: nextRejoin,
             client: client || null,
             forceRestartMinutes: forceRestartText
                 ? Number(forceRestartText)
@@ -144,9 +178,13 @@ export default function GroupModal({ group, destruct }: Props) {
         marginTop: UI_STYLES.SPACING.MEDIUM,
     };
 
-    const fieldRowStyle: CSSProperties = {
+    const joinBlockStyle: CSSProperties = {
         display: "flex",
+        flexDirection: "column",
         gap: UI_STYLES.SPACING.MEDIUM,
+        padding: UI_STYLES.SPACING.MEDIUM,
+        border: `1px solid ${UI_STYLES.COLORS.BORDER}`,
+        borderRadius: UI_STYLES.SPACING.MEDIUM,
     };
 
     const fieldStyle: CSSProperties = {
@@ -163,6 +201,12 @@ export default function GroupModal({ group, destruct }: Props) {
         fontFamily: UI_STYLES.TYPOGRAPHY.FONT_FAMILY_AVENIR,
         fontSize: scaledPx(11),
         fontWeight: UI_STYLES.TYPOGRAPHY.FONT_WEIGHT_MEDIUM,
+    };
+
+    const sectionLabelStyle: CSSProperties = {
+        ...labelStyle,
+        color: UI_STYLES.COLORS.TEXT_BRIGHT,
+        fontWeight: UI_STYLES.TYPOGRAPHY.FONT_WEIGHT_BOLD,
     };
 
     const selectStyle: CSSProperties = {
@@ -247,52 +291,47 @@ export default function GroupModal({ group, destruct }: Props) {
                             defaultValue={group?.name ?? ""}
                         />
                     </div>
-                    <div style={fieldRowStyle}>
-                        <div style={fieldStyle}>
-                            <span style={labelStyle}>Place ID (optional)</span>
-                            <Input
-                                ref={placeIdRef}
-                                placeholder="e.g. 920587237"
-                                defaultValue={group?.placeId?.toString() ?? ""}
-                            />
-                        </div>
-                        <div style={fieldStyle}>
-                            <span style={labelStyle}>Client (optional)</span>
-                            <select
-                                style={selectStyle}
-                                value={client}
-                                onChange={(event) =>
-                                    setClient(event.target.value)
-                                }
-                            >
-                                <option value="">
-                                    Active client
-                                    {config.config.client
-                                        ? ` (${config.config.client})`
-                                        : ""}
-                                </option>
-                                {config.config.clients.map((installed) => (
-                                    <option
-                                        key={installed.name}
-                                        value={installed.name}
-                                    >
-                                        {installed.name}
-                                    </option>
-                                ))}
-                                {missingClient && (
-                                    <option value={missingClient}>
-                                        {missingClient} (not installed)
-                                    </option>
-                                )}
-                            </select>
-                        </div>
+                    <div style={joinBlockStyle}>
+                        <span style={sectionLabelStyle}>Joiner</span>
+                        <JoinTargetFields value={join} onChange={setJoin} />
                     </div>
                     <div style={fieldStyle}>
-                        <span style={labelStyle}>Server Job ID (optional)</span>
-                        <Input
-                            ref={jobIdRef}
-                            placeholder="Leave empty for any server"
-                            defaultValue={group?.jobId ?? ""}
+                        <span style={labelStyle}>Client (optional)</span>
+                        <select
+                            style={selectStyle}
+                            value={client}
+                            onChange={(event) => setClient(event.target.value)}
+                        >
+                            <option value="">
+                                Active client
+                                {config.config.client
+                                    ? ` (${config.config.client})`
+                                    : ""}
+                            </option>
+                            {config.config.clients.map((installed) => (
+                                <option
+                                    key={installed.name}
+                                    value={installed.name}
+                                >
+                                    {installed.name}
+                                </option>
+                            ))}
+                            {missingClient && (
+                                <option value={missingClient}>
+                                    {missingClient} (not installed)
+                                </option>
+                            )}
+                        </select>
+                    </div>
+                    <div style={joinBlockStyle}>
+                        <span style={sectionLabelStyle}>
+                            Rejoiner (group auto relaunch)
+                        </span>
+                        <JoinTargetFields
+                            value={rejoin}
+                            onChange={setRejoin}
+                            allowSame
+                            methodLabel="Rejoin method"
                         />
                     </div>
                     <div style={fieldStyle}>
