@@ -1,4 +1,8 @@
-export type ClientName = "Vanilla" | "MacSploit" | "Opiumware";
+export type ClientName =
+    | "Vanilla"
+    | "MacSploit"
+    | "Opiumware"
+    | `iOS ${string}`;
 
 export interface IState {
     profileId: string;

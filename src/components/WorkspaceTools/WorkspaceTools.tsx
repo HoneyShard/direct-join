@@ -23,7 +23,11 @@ import Text from "../EditProfileModal/Text";
 import Title from "../EditProfileModal/Title";
 import Button from "../Shared/Button";
 
-const CLIENTS: WorkspaceClient[] = ["MacSploit", "Opiumware"];
+const CLIENTS: WorkspaceClient[] = [
+    "MacSploit",
+    "Opiumware",
+    "iOS Opiumware",
+];
 
 function profileLabel(profile: IProfile) {
     return profile.name ?? profile.displayName ?? profile.id;

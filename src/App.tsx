@@ -179,8 +179,15 @@ function App() {
             useExecutorStore.getState().show(port);
         });
         const unlistenClose = listen<ICloseState>("client_close", (event) => {
+            const { profileId, pid } = event.payload;
+            const current = useStore
+                .getState()
+                .states.find((s) => s.profileId === profileId);
+            // Late event of a previous instance, a new one is already running
+            if (current?.pid && current.pid !== pid) return;
+
             useStore.getState().updateState({
-                profileId: event.payload.profileId,
+                profileId,
                 connected: false,
                 pid: null,
                 client: null,

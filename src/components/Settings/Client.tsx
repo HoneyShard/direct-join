@@ -19,12 +19,15 @@ import Thumbnail from "./Thumbnail";
 
 interface Props {
     installation?: IClient;
-    version: IRobloxVersion | IMacsploitVersion | IOpiumwareVersion;
+    /** Omitted for clients without a known latest version. */
+    version?: IRobloxVersion | IMacsploitVersion | IOpiumwareVersion;
     thumbnail: string;
     href?: string;
     onInstall: (client: string) => void;
     onRemove: (client: string) => void;
     onInstallSilicon?: () => void;
+    /** Shows a button to set the license key. */
+    onSetKey?: () => void;
     children?: React.ReactNode;
 }
 
@@ -36,13 +39,16 @@ export default function Client({
     onInstall,
     onRemove,
     onInstallSilicon,
+    onSetKey,
     children,
 }: Props) {
     const client = children?.toString() ?? CLIENT_NAME_VANILLA;
 
     const currentVersion = installation?.version ?? null;
     let latestVersion = null;
-    if (client === CLIENT_NAME_VANILLA) {
+    if (!version) {
+        latestVersion = currentVersion;
+    } else if (client === CLIENT_NAME_VANILLA) {
         latestVersion = (version as IRobloxVersion).version;
     } else if (client === CLIENT_NAME_MACSPLOIT) {
         latestVersion = (version as IMacsploitVersion).relVersion;
@@ -148,6 +154,16 @@ export default function Client({
                             onClick={onInstallSilicon}
                         />
                     </div>
+                )}
+                {onSetKey && (
+                    <Button
+                        variant="settings"
+                        color="blue"
+                        style={{ maxWidth: 50 }}
+                        onClick={onSetKey}
+                    >
+                        Key
+                    </Button>
                 )}
                 {installation && (
                     <Button

@@ -153,6 +153,18 @@ pub async fn launch_client(
     job_id: Option<String>,
     private_server_link: Option<String>,
 ) -> Result<State, String> {
+    if crate::ios::is_ios_client(&client) {
+        let join_url = crate::roblox::build_ios_join_url(
+            &app_handle,
+            &cookie,
+            place_id,
+            job_id.as_deref(),
+            private_server_link.as_deref(),
+        )
+        .await?;
+        return crate::ios::launch(app_handle, client, profile_id, cookie, join_url).await;
+    }
+
     let app_data_dir = app_handle.path().app_data_dir().unwrap();
 
     let app_dir = app_data_dir.join("clients").join(client.clone() + ".app");
@@ -310,6 +322,7 @@ pub async fn launch_client(
 
 #[tauri::command]
 pub async fn stop_client(pid: i32) -> Result<bool, String> {
+    crate::ios::note_stopped(pid as u32);
     let status = Command::new("kill")
         .arg("-KILL")
         .arg(pid.to_string())

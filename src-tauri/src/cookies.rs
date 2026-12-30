@@ -1,5 +1,5 @@
 use crate::binarycookies::{BinaryCookies, Cookie, Page};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write;
 use std::time::{Duration, SystemTime};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
@@ -17,6 +17,16 @@ pub async fn write_cookies(
         profile_id
     ));
 
+    let bytes = build_cookies(cookie);
+
+    let mut file = File::create(&file_dir).map_err(|e| e.to_string())?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+/// Builds a cookie store holding only the login cookie.
+pub fn build_cookies(cookie: String) -> Vec<u8> {
     let cookie = Cookie {
         domain: ".roblox.com".into(),
         name: ".ROBLOSECURITY".into(),
@@ -31,12 +41,7 @@ pub async fn write_cookies(
     let page = Page::new(vec![cookie]);
 
     let binary_cookies = BinaryCookies::new(vec![page]);
-    let bytes = binary_cookies.build();
-
-    let mut file = File::create(&file_dir).map_err(|e| e.to_string())?;
-    file.write_all(&bytes).map_err(|e| e.to_string())?;
-
-    Ok(())
+    binary_cookies.build()
 }
 
 #[tauri::command]

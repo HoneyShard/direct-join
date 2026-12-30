@@ -3,6 +3,7 @@ import {
     CLIENT_NAME_MACSPLOIT,
     CLIENT_NAME_OPIUMWARE,
     CLIENT_NAME_VANILLA,
+    CLIENT_PREFIX_IOS,
     CUSTOM_INSTALL_VERSION,
 } from "../constants";
 import { useConfigStore, useStore, useVersionStore } from "../store";
@@ -17,6 +18,11 @@ import { noteLaunch } from "./relaunch";
 // Otherwise concurrent relaunches end up running under the same identifier.
 const LAUNCH_SETTLE_MS = 4_000;
 let launchQueue: Promise<unknown> = Promise.resolve();
+
+/** Whether the client was installed from an IPA. */
+export function isIosClient(client: string) {
+    return client.startsWith(CLIENT_PREFIX_IOS);
+}
 
 /**
  * Launches a client for a profile with the given cookie.
@@ -55,36 +61,30 @@ async function launchClientUnlocked(
     const profile = store.profiles.find((p) => p.id === profileId);
     if (!profile) throw new Error("Profile not found. Please try again.");
 
-    const unlocked = await invoke<number>("unlock_keychain", {
-        profileId,
-    }).catch((err: string) => new Error(err));
-    if (unlocked instanceof Error) throw unlocked;
+    // iOS clients keep everything inside the profile's environment, their
+    // cookies are written by launch_client
+    const ios = isIosClient(client);
 
-    if (unlocked === 50)
-        throw new Error(
-            "Keychain was not found. It seems like your profile is corrupted, please remove the profile and create it again.",
-        );
-    else if (unlocked === 51) {
-    } // Keychain cannot be unlocked, just proceed
-    else if (unlocked !== 0)
-        throw new Error(`Could not unlock keychain with code ${unlocked}.`);
+    if (!ios) await unlockKeychain(profileId);
 
     const created = await invoke<null>("create_environment", {
         id: profileId,
     }).catch((err) => new Error(err));
     if (created instanceof Error) throw created;
 
-    const written = await invoke<null>("write_cookies", {
-        profileId,
-        cookie,
-    }).catch((err) => new Error(err));
-    if (written instanceof Error) throw written;
+    if (!ios) {
+        const written = await invoke<null>("write_cookies", {
+            profileId,
+            cookie,
+        }).catch((err) => new Error(err));
+        if (written instanceof Error) throw written;
 
-    const modified = await invoke<null>("modify_bundle_identifier", {
-        client,
-        profileId,
-    }).catch((err) => new Error(err));
-    if (modified instanceof Error) throw modified;
+        const modified = await invoke<null>("modify_bundle_identifier", {
+            client,
+            profileId,
+        }).catch((err) => new Error(err));
+        if (modified instanceof Error) throw modified;
+    }
 
     const resolvedTarget = target ?? resolveJoinTarget(profile);
 
@@ -106,6 +106,22 @@ async function launchClientUnlocked(
     await updateProfile(newProfile);
 
     return launched;
+}
+
+async function unlockKeychain(profileId: string) {
+    const unlocked = await invoke<number>("unlock_keychain", {
+        profileId,
+    }).catch((err: string) => new Error(err));
+    if (unlocked instanceof Error) throw unlocked;
+
+    if (unlocked === 50)
+        throw new Error(
+            "Keychain was not found. It seems like your profile is corrupted, please remove the profile and create it again.",
+        );
+    else if (unlocked === 51) {
+    } // Keychain cannot be unlocked, just proceed
+    else if (unlocked !== 0)
+        throw new Error(`Could not unlock keychain with code ${unlocked}.`);
 }
 
 /**
@@ -216,11 +232,53 @@ export async function installOpiumwareCustom(command: string) {
     await recordInstall(CLIENT_NAME_OPIUMWARE, CUSTOM_INSTALL_VERSION);
 }
 
+/**
+ * Opens a file picker for an IPA.
+ * @returns The selected path, or null when cancelled
+ */
+export async function pickIpa() {
+    const path = await invoke<string | null>("pick_ipa").catch(
+        (err: string) => new Error(err),
+    );
+    if (path instanceof Error) throw path;
+    return path;
+}
+
+/**
+ * Installs an iOS client from a decrypted IPA, replacing one with the same name.
+ * @param client - The client name, starting with the iOS prefix
+ * @param path - Path of the IPA file
+ */
+export async function installIpa(client: string, path: string) {
+    const version = await invoke<string>("install_ipa", { client, path }).catch(
+        (err: string) => new Error(err),
+    );
+    if (version instanceof Error) throw version;
+
+    await recordInstall(client, version);
+}
+
+/** Whether a global key for Opiumware on iOS is set. */
+export function hasOpiumwareIosKey() {
+    return invoke<boolean>("has_opiumware_ios_key");
+}
+
+/**
+ * Sets the Opiumware key every profile gets when it launches an iOS client with Opiumware.
+ * @param key - The license key, an empty one removes it
+ */
+export function setOpiumwareIosKey(key: string) {
+    return invoke<void>("set_opiumware_ios_key", { key });
+}
+
 async function recordInstall(client: string, version: string) {
     const config = useConfigStore.getState();
     const newConfig = {
         ...config.config,
-        clients: [...config.config.clients, { name: client, version }],
+        clients: [
+            ...config.config.clients.filter((c) => c.name !== client),
+            { name: client, version },
+        ],
     };
 
     const written = await import("./config").then(({ writeConfig }) =>

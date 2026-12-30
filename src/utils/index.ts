@@ -3,10 +3,15 @@
  * Client management utilities for launching, stopping, installing, and removing clients.
  */
 export {
+    hasOpiumwareIosKey,
     installClient,
+    installIpa,
     installOpiumwareCustom,
+    isIosClient,
     launchClient,
+    pickIpa,
     removeClient,
+    setOpiumwareIosKey,
     startProfile,
     stopClient,
 } from "./clients";

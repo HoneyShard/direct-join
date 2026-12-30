@@ -5,7 +5,9 @@ import { useEffect, useRef } from "react";
 import {
     CLIENT_NAME_MACSPLOIT,
     CLIENT_NAME_OPIUMWARE,
+    CLIENT_NAME_OPIUMWARE_IOS,
     CLIENT_NAME_VANILLA,
+    CLIENT_PREFIX_IOS,
     DECOMPILER_LIST,
     URL_OPIUMWARE,
     URL_RAPTOR_FUN,
@@ -14,11 +16,17 @@ import {
 import { useConfigStore, useModalStore, useVersionStore } from "../../store";
 import type { IInstallProgress } from "../../types/install";
 import {
+    hasOpiumwareIosKey,
     installClient,
+    installIpa,
     installOpiumwareCustom,
+    isIosClient,
+    pickIpa,
     removeClient,
+    setOpiumwareIosKey,
     writeConfig,
 } from "../../utils";
+import { showErrorModal } from "../../utils/modal";
 import Client from "./Client";
 import Option from "./Option";
 
@@ -77,6 +85,20 @@ export default function Settings(_props: Props) {
                         });
                         break;
                     }
+                    case "install-ipa": {
+                        modal.update(installModalId.current, {
+                            progressText: "Extracting IPA...",
+                            progress: 10,
+                        });
+                        break;
+                    }
+                    case "convert-ipa": {
+                        modal.update(installModalId.current, {
+                            progressText: "Converting app for macOS...",
+                            progress: 50,
+                        });
+                        break;
+                    }
                     case "run-installer": {
                         modal.update(installModalId.current, {
                             progressText: "Running install command...",
@@ -125,9 +147,10 @@ export default function Settings(_props: Props) {
         client: string,
         install: () => Promise<void> = () => installClient(client),
     ) {
-        const removed = await removeClient(client).catch(
-            (err) => new Error(err),
-        );
+        // An IPA install replaces the old one itself, once the IPA proved usable
+        const removed = isIosClient(client)
+            ? null
+            : await removeClient(client).catch((err) => new Error(err));
         if (removed instanceof Error) {
             const id = crypto.randomUUID();
             modal.add({
@@ -228,6 +251,123 @@ export default function Settings(_props: Props) {
                         onInstall(CLIENT_NAME_OPIUMWARE, () =>
                             installOpiumwareCustom(command),
                         );
+                    },
+                },
+            ],
+        });
+    }
+
+    /**
+     * Installs an iOS client from a user selected IPA.
+     * @param client - The client to install or replace, asks for a name when omitted
+     */
+    async function onInstallIpa(client?: string) {
+        const path = await pickIpa().catch((err: Error) => err);
+        if (path instanceof Error) {
+            showErrorModal("Failed to select an IPA", path.message);
+            return;
+        }
+        if (!path) return;
+
+        const fileName = path.split("/").pop() ?? path;
+        const text = [
+            fileName,
+            "Only install IPAs you trust. The client gets access to the accounts you launch with it,",
+            "and macOS will not check it because its download flag is removed.",
+        ];
+        if (!client)
+            text.push("An iOS client with the same name will be replaced.");
+
+        const id = crypto.randomUUID();
+        modal.add({
+            id,
+            title: client ? `Install ${client}` : "Install iOS Client",
+            text: text.join("\n"),
+            input: client
+                ? undefined
+                : {
+                      placeholder: "Client name",
+                      value: fileName
+                          .replace(/\.ipa$/i, "")
+                          .replace(/[^\w .-]/g, "")
+                          .slice(0, 32),
+                  },
+            buttons: [
+                {
+                    text: "Cancel",
+                    onClick: () => modal.remove(id),
+                },
+                {
+                    text: "Install",
+                    onClick: () => {
+                        const label = useModalStore
+                            .getState()
+                            .modals.find((m) => m.id === id)
+                            ?.input?.value.trim()
+                            .replace(/^ios\s+/i, "");
+                        if (!client && !label) return;
+                        modal.remove(id);
+
+                        const name = client ?? `${CLIENT_PREFIX_IOS}${label}`;
+                        onInstall(name, () => installIpa(name, path));
+                    },
+                },
+            ],
+        });
+    }
+
+    async function onSetOpiumwareIosKey() {
+        const hasKey = await hasOpiumwareIosKey().catch(
+            (err) => new Error(String(err)),
+        );
+        if (hasKey instanceof Error) {
+            showErrorModal("Failed to read the key", hasKey.message);
+            return;
+        }
+
+        const id = crypto.randomUUID();
+        const save = (key: string) => {
+            modal.remove(id);
+            setOpiumwareIosKey(key)
+                .then(() =>
+                    showErrorModal(
+                        key ? "Key saved" : "Key removed",
+                        key
+                            ? "Profiles get this key the next time they launch Opiumware on iOS."
+                            : "Profiles keep the key they have now.",
+                    ),
+                )
+                .catch((err) =>
+                    showErrorModal("Failed to save the key", String(err)),
+                );
+        };
+        modal.add({
+            id,
+            title: "Global Opiumware iOS Key",
+            text: [
+                "Used by all profiles, replaces the key they have when launching.",
+                hasKey ? "A key is currently set." : "No key is set yet.",
+            ].join("\n"),
+            input: {
+                placeholder: hasKey ? "New license key" : "License key",
+                value: "",
+            },
+            buttons: [
+                {
+                    text: "Cancel",
+                    onClick: () => modal.remove(id),
+                },
+                ...(hasKey
+                    ? [{ text: "Remove", onClick: () => save("") }]
+                    : []),
+                {
+                    text: "Save",
+                    onClick: () => {
+                        const key = useModalStore
+                            .getState()
+                            .modals.find((m) => m.id === id)
+                            ?.input?.value.trim();
+                        if (key) save(key);
                     },
                 },
             ],
@@ -401,6 +541,15 @@ export default function Settings(_props: Props) {
         (client) => client.name === CLIENT_NAME_OPIUMWARE,
     );
 
+    const opiumwareIosInstallation = config.config.clients.find(
+        (client) => client.name === CLIENT_NAME_OPIUMWARE_IOS,
+    );
+    const iosInstallations = config.config.clients.filter(
+        (client) =>
+            isIosClient(client.name) &&
+            client.name !== CLIENT_NAME_OPIUMWARE_IOS,
+    );
+
     return (
         <main style={style}>
             <div style={containerStyle}>
@@ -457,7 +606,54 @@ export default function Settings(_props: Props) {
                     </Client>
                 </motion.div>
             </div>
+            <div style={{ ...containerStyle, flexWrap: "wrap" }}>
+                <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    style={{ flex: "1 1 30%" }}
+                >
+                    <Client
+                        installation={opiumwareIosInstallation}
+                        thumbnail="/opiumware.jpg"
+                        onInstall={onInstallIpa}
+                        onRemove={onRemove}
+                        onSetKey={onSetOpiumwareIosKey}
+                    >
+                        {CLIENT_NAME_OPIUMWARE_IOS}
+                    </Client>
+                </motion.div>
+                {iosInstallations.map((installation) => (
+                    <motion.div
+                        key={installation.name}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        style={{ flex: "1 1 30%" }}
+                    >
+                        <Client
+                            installation={installation}
+                            thumbnail="/roblox.svg"
+                            onInstall={onInstallIpa}
+                            onRemove={onRemove}
+                        >
+                            {installation.name}
+                        </Client>
+                    </motion.div>
+                ))}
+            </div>
             <div style={containerStyle}>
+                <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 3 * 0.05 }}
+                    style={{ flex: 1 }}
+                >
+                    <Option
+                        title="iOS Client (IPA)"
+                        onClick={() => onInstallIpa()}
+                    >
+                        Install
+                    </Option>
+                </motion.div>
                 <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}

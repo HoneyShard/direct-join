@@ -6,6 +6,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+use crate::ios_opiumware::{self, LICENSE_FILE};
+
 /// Safety backups taken before overriding are pruned beyond this many.
 const AUTO_BACKUP_LIMIT: usize = 20;
 /// Scripts can create this file in the client workspace to pause auto relaunch.
@@ -15,6 +17,8 @@ const RELAUNCH_FLAG_FILE: &str = "RAPTOR_FLAG.txt";
 pub enum ClientKind {
     MacSploit,
     Opiumware,
+    #[serde(rename = "iOS Opiumware")]
+    OpiumwareIos,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -35,7 +39,7 @@ impl Kind {
 
 impl ClientKind {
     /// Folder inside a profile environment (its fake $HOME).
-    fn folder(self, kind: Kind) -> PathBuf {
+    pub fn folder(self, kind: Kind) -> PathBuf {
         match (self, kind) {
             (ClientKind::MacSploit, Kind::Autoexec) => {
                 Path::new("Documents").join("Macsploit Automatic Execution")
@@ -45,6 +49,9 @@ impl ClientKind {
             }
             (ClientKind::Opiumware, Kind::Autoexec) => Path::new("Opiumware").join("autoexec"),
             (ClientKind::Opiumware, Kind::Workspace) => Path::new("Opiumware").join("workspace"),
+            (ClientKind::OpiumwareIos, kind) => {
+                Path::new("Documents").join("Opiumware").join(kind.name())
+            }
         }
     }
 }
@@ -101,13 +108,13 @@ fn backups_dir(data: &Path) -> PathBuf {
     data.join("backups")
 }
 
-/// Recursively copies `src` into `dst`, skipping symlinks and Finder junk.
+/// Recursively copies `src` into `dst`, skipping symlinks, Finder junk and license keys.
 fn copy_dir(src: &Path, dst: &Path, files: &mut u64) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name == ".DS_Store" {
+        if name == ".DS_Store" || name == LICENSE_FILE {
             continue;
         }
 
@@ -123,20 +130,28 @@ fn copy_dir(src: &Path, dst: &Path, files: &mut u64) -> io::Result<()> {
     Ok(())
 }
 
-/// Empties `dir` without removing it.
-fn clear_dir(dir: &Path) -> io::Result<()> {
+/// Empties `dir` without removing it. License keys (and the folders holding them)
+/// stay, they belong to the profile. Returns whether anything was kept.
+fn clear_dir(dir: &Path) -> io::Result<bool> {
     if !dir.exists() {
-        return Ok(());
+        return Ok(false);
     }
+    let mut kept = false;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_type()?.is_dir() {
-            fs::remove_dir_all(entry.path())?;
+            if clear_dir(&entry.path())? {
+                kept = true;
+            } else {
+                fs::remove_dir(entry.path())?;
+            }
+        } else if entry.file_name() == LICENSE_FILE {
+            kept = true;
         } else {
             fs::remove_file(entry.path())?;
         }
     }
-    Ok(())
+    Ok(kept)
 }
 
 /// `replace` mirrors `src` onto `dst`; otherwise files are merged over what is already there.
@@ -337,15 +352,22 @@ pub fn workspace_flag_exists(
     id: String,
     client: String,
 ) -> Result<bool, String> {
+    let data = data_dir(&app_handle)?;
     let client = match client.as_str() {
         "MacSploit" => ClientKind::MacSploit,
         "Opiumware" => ClientKind::Opiumware,
+        // iOS clients can have any name
+        name if crate::ios::is_ios_client(name)
+            && ios_opiumware::is_opiumware(&data.join("clients").join(format!("{}.app", name))) =>
+        {
+            ClientKind::OpiumwareIos
+        }
         _ => return Ok(false),
     };
     if !valid_id(&id) {
         return Err(format!("Invalid profile id '{}'.'", id));
     }
-    let flag = data_dir(&app_handle)?
+    let flag = data
         .join("environments")
         .join(id)
         .join(client.folder(Kind::Workspace))
@@ -434,4 +456,40 @@ pub fn workspace_open_backups(app_handle: AppHandle) -> Result<(), String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn license_stays_with_its_profile() {
+        let data = std::env::temp_dir().join(format!("raptor-sync-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&data);
+        let workspace =
+            |id: &str| data.join("environments").join(id).join("Documents/Opiumware/workspace");
+        for id in ["a", "b"] {
+            let dir = workspace(id);
+            fs::create_dir_all(dir.join("opiumware")).unwrap();
+            fs::create_dir_all(dir.join(format!("only-{}/nested", id))).unwrap();
+            fs::write(dir.join("opiumware").join(LICENSE_FILE), id).unwrap();
+            fs::write(dir.join("opiumware/state.json"), id).unwrap();
+        }
+
+        let targets = ["b".to_string()];
+        let client = ClientKind::OpiumwareIos;
+        sync(&data, "a", &targets, client, &[Kind::Workspace], true, true).unwrap();
+
+        let b = workspace("b");
+        let read = |path: &str| fs::read_to_string(b.join("opiumware").join(path)).unwrap();
+        assert_eq!(read(LICENSE_FILE), "b");
+        assert_eq!(read("state.json"), "a");
+        assert!(b.join("only-a").exists() && !b.join("only-b").exists());
+
+        let backup = &list_backups_in(&data)[0];
+        assert_eq!(backup.client, client);
+        let saved = backups_dir(&data).join(&backup.id).join("workspace/opiumware");
+        assert!(saved.join("state.json").exists() && !saved.join(LICENSE_FILE).exists());
+        fs::remove_dir_all(&data).unwrap();
+    }
 }

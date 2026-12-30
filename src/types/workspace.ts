@@ -1,4 +1,4 @@
-export type WorkspaceClient = "MacSploit" | "Opiumware";
+export type WorkspaceClient = "MacSploit" | "Opiumware" | "iOS Opiumware";
 export type WorkspaceKind = "autoexec" | "workspace";
 
 export interface IBackupMeta {

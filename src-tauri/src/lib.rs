@@ -11,6 +11,9 @@ mod decompiler;
 mod executor;
 mod groups;
 mod installer;
+mod ios;
+mod ios_opiumware;
+mod macho;
 mod macsploit;
 mod opiumware;
 mod roblox;
@@ -57,6 +60,10 @@ pub fn run() {
             versions::get_opiumware_version,
             installer::install_client,
             opiumware::install_opiumware_custom,
+            ios::pick_ipa,
+            ios::install_ipa,
+            ios_opiumware::has_opiumware_ios_key,
+            ios_opiumware::set_opiumware_ios_key,
             installer::remove_client,
             installer::clean_cache,
             installer::clean_leftover_cache,

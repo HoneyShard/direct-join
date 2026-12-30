@@ -398,6 +398,40 @@ pub async fn build_join_url(
     ))
 }
 
+/// Builds the `roblox:` deep link iOS clients join with, None without a target.
+/// They are logged in through their cookies, so no ticket is needed.
+pub async fn build_ios_join_url(
+    app_handle: &AppHandle,
+    cookie: &str,
+    place_id: Option<u64>,
+    job_id: Option<&str>,
+    private_server_link: Option<&str>,
+) -> Result<Option<String>, String> {
+    if let Some(link) = private_server_link
+        .map(str::trim)
+        .filter(|link| !link.is_empty())
+    {
+        let (place_id, code, kind) =
+            resolve_private_server(app_handle, cookie, link, place_id).await?;
+        let param = match kind {
+            PrivateCodeKind::Link => "linkCode",
+            PrivateCodeKind::Access => "accessCode",
+        };
+        return Ok(Some(ios_deep_link(place_id, Some((param, &code)))));
+    }
+
+    let job = job_id.filter(|job| !job.is_empty());
+    Ok(place_id.map(|place_id| ios_deep_link(place_id, job.map(|job| ("gameInstanceId", job)))))
+}
+
+fn ios_deep_link(place_id: u64, extra: Option<(&str, &str)>) -> String {
+    let mut url = format!("roblox://experiences/start?placeId={}", place_id);
+    if let Some((name, value)) = extra {
+        url.push_str(&format!("&{}={}", name, percent_encode(value)));
+    }
+    url
+}
+
 /// Returns the user's presence type: 0 = offline, 1 = online, 2 = in game, 3 = in studio.
 #[tauri::command]
 pub async fn get_roblox_presence(
